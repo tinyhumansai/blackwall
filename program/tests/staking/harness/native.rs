@@ -12,12 +12,13 @@ use anchor_lang::{
     prelude::{AccountInfo, ProgramError, Rent},
     solana_program::{bpf_loader_upgradeable::UpgradeableLoaderState, sysvar::SysvarId},
 };
+use solana_instruction_error::InstructionError;
 use solana_program_runtime::{
     declare_process_instruction, invoke_context::InvokeContext,
-    serialization::serialize_parameters, solana_sbpf::program::BuiltinFunctionDefinition, stable_log,
+    serialization::serialize_parameters, solana_sbpf::program::BuiltinFunctionDefinition,
+    stable_log,
 };
 use solana_sysvar::program_stubs::{set_syscall_stubs, SyscallStubs};
-use solana_instruction_error::InstructionError;
 
 use super::*;
 
