@@ -217,3 +217,12 @@ func (w *work) publish(ctx context.Context) error {
 func (w *work) remote() remote {
 	return remote{client: &http.Client{Timeout: time.Minute}, base: verifyServer, poll: 15 * time.Second, limit: 20 * time.Minute, out: w.out}
 }
+
+func (w *work) retire(ctx context.Context) error {
+	old, err := solana.PublicKeyFromBase58(w.retired)
+	if err != nil {
+		return fmt.Errorf("-retired: %w", err)
+	}
+	w.changes = old
+	return retire(ctx, w.chain, old, w.project.program, w.lose)
+}

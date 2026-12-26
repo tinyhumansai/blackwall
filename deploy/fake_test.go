@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -108,6 +109,20 @@ func (f *fakeChain) do(method string, params []json.RawMessage) (int, any) {
 			"lamports": a.lamports, "owner": a.owner.String(), "executable": false, "rentEpoch": 0,
 			"data": []string{base64.StdEncoding.EncodeToString(a.data), "base64"},
 		})
+	case "getProgramAccounts":
+		var ask struct {
+			Filters []struct{ Memcmp struct{ Bytes solana.Base58 } }
+		}
+		_ = json.Unmarshal(params[1], &ask)
+		found := []any{}
+		for address, a := range f.accounts {
+			if a.owner == key(f.t, params[0]) && len(ask.Filters) == 1 && bytes.HasPrefix(a.data, ask.Filters[0].Memcmp.Bytes) {
+				found = append(found, map[string]any{"pubkey": address.String(), "account": map[string]any{
+					"lamports": a.lamports, "owner": a.owner.String(), "executable": false, "rentEpoch": 0, "data": []string{"", "base64"},
+				}})
+			}
+		}
+		return 0, found
 	case "simulateTransaction":
 		if f.fails != "" {
 			return 0, at(map[string]any{"err": f.fails, "logs": []string{"Program log: " + f.fails}})

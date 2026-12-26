@@ -32,6 +32,7 @@ var steps = []struct {
 	{"initialize", "make RAM and the collection, and pause, in one transaction", true, []string{"files", "lock"}, (*work).initialize},
 	{"publish", "publish the interface and the record of the build, and have it verified", true, nil, (*work).publish},
 	{"open", "check everything again and end the pause", true, []string{"app", "files", "lock"}, (*work).open},
+	{"retire", "report what an old deployment holds, and close it for good if that is nothing", true, []string{"retired"}, (*work).retire},
 	{"summary", "show the addresses, transactions, costs and links", true, nil, (*work).summary},
 }
 
@@ -44,6 +45,8 @@ type work struct {
 	journal journal
 	out     io.Writer
 	key     solana.PublicKey
+	// changes is the program whose address has to be typed.
+	changes solana.PublicKey
 }
 
 func main() {
@@ -124,10 +127,10 @@ func (w *work) onChain(ctx context.Context, do func(*work, context.Context) erro
 	client, hidden := newClient(endpoint, pace{gap: w.gap, wait: 2 * time.Second, tries: 8})
 	out := hidden.writer(w.out)
 	defer out.(*hiding).Flush()
-	w.out, w.builds.out, w.key = out, out, key.PublicKey()
+	w.out, w.builds.out, w.key, w.changes = out, out, key.PublicKey(), w.project.program
 	w.chain = &chain{
 		rpc: client, key: key, price: w.options.price, sending: w.send, out: out, note: w.journal.note,
-		confirm: func() error { return typeAddress(in, out, w.project.program) },
+		confirm: func() error { return typeAddress(in, out, w.changes) },
 		poll:    2 * time.Second, resend: 10 * time.Second,
 	}
 	if w.cluster == "localnet" {

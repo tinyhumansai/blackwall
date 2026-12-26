@@ -210,3 +210,24 @@ func TestStepsThatDoNotExist(t *testing.T) {
 		}
 	}
 }
+
+// The address to type is the one that is closed, not the new program's.
+func TestRetiringAsksForTheOldAddress(t *testing.T) {
+	s, old := newStage(t), solana.MustPublicKeyFromBase58(testProgram)
+	code, _ := codeAddress(old)
+	s.fake.accounts[old] = &fakeAccount{1, loader, make([]byte, programSize)}
+	s.fake.accounts[code] = &fakeAccount{5, loader, append(append([]byte{3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, s.authority[:]...), 1)}
+	if err := s.run("retire", "-send", "-retired", testProgram); err == nil || len(s.fake.sent) != 0 {
+		t.Errorf("the new address closed the old program: %v", err)
+	}
+	s.typed = testProgram
+	if err := s.run("retire", "-send", "-retired", testProgram); err != nil || s.fake.accounts[code] != nil {
+		t.Errorf("%v\n%s", err, &s.out)
+	}
+
+	s = newStage(t)
+	s.typed = testProgram
+	if err := s.run("deploy", "-send", "-retired", testProgram); err == nil || len(s.fake.sent) != 0 {
+		t.Errorf("the old address deployed the new program: %v", err)
+	}
+}

@@ -31,6 +31,7 @@ type options struct {
 	commit, old, lock, site  string
 	rpcFile, key, programKey string
 	program, seed            string
+	retired, lose            string
 	price                    uint64
 	gap                      time.Duration
 	send                     bool
@@ -54,6 +55,8 @@ func parseOptions(args []string, out io.Writer) (options, error) {
 	f.StringVar(&o.programKey, "program-key", "", "keypair file of the program's address, for the deploy step")
 	f.StringVar(&o.program, "program", "", "for the ids step: the new program address")
 	f.StringVar(&o.seed, "seed", "", "for the ids step: the new RAM seed")
+	f.StringVar(&o.retired, "retired", "", "for the retire step: the old program")
+	f.StringVar(&o.lose, "lose", "", "for the retire step: exactly what is destroyed, as its report says it")
 	f.Uint64Var(&o.price, "price", 20_000, "priority fee, in millionths of a lamport per compute unit")
 	f.DurationVar(&o.gap, "gap", 150*time.Millisecond, "least time between two requests to the RPC server")
 	f.BoolVar(&o.send, "send", false, "really send, after you type the program's address. Without it nothing is sent")
@@ -69,7 +72,7 @@ func parseOptions(args []string, out io.Writer) (options, error) {
 // need makes sure that these flags were given.
 func (o options) need(names ...string) error {
 	given := map[string]string{
-		"app": o.app, "files": o.files, "rpc-file": o.rpcFile, "key": o.key, "program-key": o.programKey, "lock": o.lock,
+		"app": o.app, "files": o.files, "rpc-file": o.rpcFile, "key": o.key, "program-key": o.programKey, "lock": o.lock, "retired": o.retired,
 	}
 	var missing []string
 	for _, name := range names {
