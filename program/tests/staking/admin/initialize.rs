@@ -12,7 +12,8 @@ fn the_program_and_the_ram_mint_are_at_their_published_addresses() {
     assert_eq!(ram_key().to_string(), ram_mint);
     // And that is where `initialize` puts it.
     let env = Env::ready(Kind::Legacy);
-    assert_eq!(env.config().ram_bump, 255);
+    let (_, bump) = Pubkey::find_program_address(&[staking::RAM_SEED], &staking::ID);
+    assert_eq!(env.config().ram_bump, bump);
     assert!(!env.is_gone(&ram_mint.parse().unwrap()));
 }
 
