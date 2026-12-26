@@ -8,45 +8,32 @@ on:
 permissions:
   contents: read
 
+env:
+  # The versions the program is built with. Each download is checked: a changed tool
+  # could change the program.
+  RUSTUP: 1.29.4
+  RUSTUP_SHA256: dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+  RUSTUP_TOOLCHAIN: 1.99.1
+  SOLANA: 4.1.2
+  SOLANA_SHA256: 5991d027a686eb419a709a479178b33eb83501e8a2bfbf599a81a286bfcbf770
+  ANCHOR: 1.2.2
+  ANCHOR_SHA256: e2c35a973bcfe476f3a89b120e99820f917229faf33d3e71f6625bd94199e741
+  # For what stable Rust can't do: counting branches, and fuzzing. Neither makes the program.
+  RUST_NIGHTLY: nightly-2026-10-20
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      # The versions the program is built with. Each download is checked: a changed tool
-      # could change the program.
-      RUSTUP: 1.29.4
-      RUSTUP_SHA256: dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
-      RUSTUP_TOOLCHAIN: 1.99.1
-      SOLANA: 4.1.2
-      SOLANA_SHA256: 5991d027a686eb419a709a479178b33eb83501e8a2bfbf599a81a286bfcbf770
-      ANCHOR: 1.2.2
-      ANCHOR_SHA256: e2c35a973bcfe476f3a89b120e99820f917229faf33d3e71f6625bd94199e741
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install Rust, Solana and Anchor
-        run: |
-          tools="$RUNNER_TEMP/contract-tools"
-          export CARGO_HOME="$tools/cargo" RUSTUP_HOME="$tools/rustup"
-          mkdir -p "$tools/bin"
-          fetch() {
-            curl -sSfL --retry 5 --retry-all-errors -o "$tools/$1" "$2"
-            echo "$3  $tools/$1" | sha256sum --check --quiet
-          }
-          target=x86_64-unknown-linux-gnu
-          fetch rustup-init "https://static.rust-lang.org/rustup/archive/$RUSTUP/$target/rustup-init" "$RUSTUP_SHA256"
-          fetch solana.tar.bz2 "https://github.com/anza-xyz/agave/releases/download/v$SOLANA/solana-release-$target.tar.bz2" "$SOLANA_SHA256"
-          fetch bin/anchor "https://github.com/otter-sec/anchor/releases/download/v$ANCHOR/anchor-$ANCHOR-$target" "$ANCHOR_SHA256"
-          chmod +x "$tools/rustup-init" "$tools/bin/anchor"
-          "$tools/rustup-init" -y --no-modify-path --profile minimal --default-toolchain "$RUSTUP_TOOLCHAIN" -c rustfmt -c clippy
-          tar -xjf "$tools/solana.tar.bz2" -C "$tools"
-          printf '%s\n' "CARGO_HOME=$CARGO_HOME" "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
-          printf '%s\n' "$tools/bin" "$CARGO_HOME/bin" "$tools/solana-release/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/tools
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       # Without --ignore-keys the build would want the program's own keypair.
@@ -58,6 +45,43 @@ jobs:
             { echo "Run: anchor build --ignore-keys && cp target/idl/staking.json idl/" >&2; exit 1; }
       # They load the program that was just built.
       - run: cargo test --locked
+
+  # Fails if a test is missing, or if program/tests/UNREACHED.md is out of date.
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/tools
+        with:
+          nightly-tool: cargo-llvm-cov@0.8.7
+      - run: anchor build --ignore-keys --no-idl
+      - run: verify/coverage.py
+      # Every bug that mutants.py plants still fits the program.
+      - run: verify/bugs.py check
+
+  # Short, and always from the same random inputs: a longer run is for whoever changes the
+  # program. The input that failed is in the log's artifact.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/tools
+        with:
+          nightly-tool: cargo-fuzz@0.13.2
+      - run: anchor build --ignore-keys --no-idl
+      - run: verify/fuzz.py --seconds 60
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failing-inputs
+          path: program/tests/deep/inputs
+          if-no-files-found: ignore
 
   deploy-tool:
     runs-on: ubuntu-latest

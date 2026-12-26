@@ -1,12 +1,31 @@
 //! The addresses of the program's accounts, worked out from the same seeds.
 
+use std::{cell::RefCell, collections::HashMap};
+
 use super::*;
 
 /// An address of the staking program.
 ///
 /// - `seeds`: as in the program.
 fn pda(seeds: &[&[u8]]) -> Pubkey {
-    Pubkey::find_program_address(seeds, &staking::ID).0
+    remembered(seeds, &staking::ID)
+}
+
+/// Finding an address takes longer than most instructions, and the fuzzer needs the same ones
+/// again and again.
+fn remembered(seeds: &[&[u8]], program: &Pubkey) -> Pubkey {
+    thread_local! {
+        static FOUND: RefCell<HashMap<Vec<u8>, Pubkey>> = RefCell::default();
+    }
+    // All seeds with the same beginning have the same lengths.
+    let key = [program.as_ref(), &seeds.concat()].concat();
+    FOUND.with_borrow_mut(|found| {
+        if found.len() > 100_000 {
+            found.clear();
+        }
+        let find = || Pubkey::find_program_address(seeds, program).0;
+        *found.entry(key).or_insert_with(find)
+    })
 }
 
 /// The config.
@@ -72,7 +91,10 @@ pub fn lock_key(minter: &Pubkey, id: u64) -> Pubkey {
 
 /// The associated token account of `owner` for an NFT.
 pub fn nft_account(owner: &Pubkey, nft: &Pubkey) -> Pubkey {
-    get_associated_token_address_with_program_id(owner, nft, &spl_token_2022::ID)
+    remembered(
+        &[owner.as_ref(), spl_token_2022::ID.as_ref(), nft.as_ref()],
+        &ATA,
+    )
 }
 
 /// Where the loader keeps the program's code and upgrade authority.
@@ -82,4 +104,21 @@ pub(super) fn program_data_key() -> Pubkey {
         &anchor_lang::solana_program::bpf_loader_upgradeable::ID,
     )
     .0
+}
+
+/// The program that a transaction tells what it may cost.
+pub const BUDGET: Pubkey = anchor_lang::pubkey!("ComputeBudget111111111111111111111111111111");
+
+/// An instruction of the compute budget program.
+pub fn budget(data: &[u8]) -> Instruction {
+    Instruction {
+        program_id: BUDGET,
+        accounts: vec![],
+        data: data.to_vec(),
+    }
+}
+
+/// The one that sets how many compute units a transaction may use.
+pub fn limit(units: u32) -> Instruction {
+    budget(&[&[2], &units.to_le_bytes()[..]].concat())
 }

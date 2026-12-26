@@ -70,6 +70,25 @@ impl Env {
         env
     }
 
+    /// A copy of the program at another address, as anyone can deploy one, and the account with
+    /// its code.
+    ///
+    /// - `upgrader`: who can upgrade that one.
+    pub fn deploy_their_own(&mut self, upgrader: Pubkey) -> (Pubkey, Pubkey) {
+        let loader = anchor_lang::solana_program::bpf_loader_upgradeable::ID;
+        let program = Pubkey::new_unique();
+        let (code, _) = Pubkey::find_program_address(&[program.as_ref()], &loader);
+        // The loader writes the kind of account first. Then a program has the address of its
+        // code, and with that are a slot and who can upgrade it.
+        let mut account = self.svm.get_account(&program_data_key()).unwrap();
+        account.data[13..45].copy_from_slice(upgrader.as_ref());
+        self.svm.set_account(code, account.clone()).unwrap();
+        account.data = [&2u32.to_le_bytes(), code.as_ref()].concat();
+        account.executable = true;
+        self.svm.set_account(program, account).unwrap();
+        (program, code)
+    }
+
     /// Initialized, with `COOLDOWN` and `TARGET`.
     ///
     /// - `kind`: which token program TINY is under. Under Token-2022 it has metadata.
@@ -83,13 +102,33 @@ impl Env {
         env
     }
 
+    /// The same chain once more. What happens on one doesn't happen on the other.
+    pub fn copy(&self) -> Env {
+        Env {
+            svm: self.svm.clone(),
+            kind: self.kind,
+            deployer: self.deployer.insecure_clone(),
+            mint: self.mint,
+            mint_authority: self.mint_authority.insecure_clone(),
+            treasury: self.treasury,
+        }
+    }
+
     /// Sends a transaction. The first signer pays the fee.
+    ///
+    /// Unless `ixs` says how many compute units it may use, it gets as many as a transaction can.
+    /// With the default, a mint fails now and then for an unlucky wallet.
     ///
     /// - `ixs`: its instructions, which all happen or none.
     /// - `signers`: everyone who has to sign.
     pub fn send(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> Outcome {
         self.svm.expire_blockhash();
-        let message = Message::new(ixs, Some(&signers[0].pubkey()));
+        let mut ixs = ixs.to_vec();
+        if ixs.iter().all(|ix| ix.program_id != BUDGET) {
+            // Last, so that the others keep their place.
+            ixs.push(limit(1_400_000));
+        }
+        let message = Message::new(&ixs, Some(&signers[0].pubkey()));
         let tx = Transaction::new(signers, message, self.svm.latest_blockhash());
         self.svm.send_transaction(tx).map_err(|failed| {
             let text = format!("{:?}: {}", failed.err, failed.meta.logs.join("\n"));

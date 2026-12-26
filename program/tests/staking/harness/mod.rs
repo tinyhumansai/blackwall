@@ -44,9 +44,7 @@ pub use anchor_lang::{
     AccountDeserialize, Event, InstructionData, ToAccountMetas,
 };
 pub use anchor_spl::{
-    associated_token::{
-        get_associated_token_address_with_program_id, spl_associated_token_account as ata,
-    },
+    associated_token::spl_associated_token_account as ata,
     compat::spl_token_metadata_interface::{self, state::TokenMetadata},
     token_2022::spl_token_2022::{
         self,

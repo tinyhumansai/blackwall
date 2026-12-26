@@ -1,0 +1,38 @@
+name: Tools
+description: Installs Rust, Solana and Anchor, at the versions in the environment.
+
+inputs:
+  nightly-tool:
+    description: A cargo tool to install as well, such as cargo-fuzz@0.13.2, with the nightly Rust that it runs on.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust, Solana and Anchor
+      shell: bash
+      run: |
+        tools="$RUNNER_TEMP/contract-tools"
+        export CARGO_HOME="$tools/cargo" RUSTUP_HOME="$tools/rustup"
+        mkdir -p "$tools/bin"
+        fetch() {
+          curl -sSfL --retry 5 --retry-all-errors -o "$tools/$1" "$2"
+          echo "$3  $tools/$1" | sha256sum --check --quiet
+        }
+        target=x86_64-unknown-linux-gnu
+        fetch rustup-init "https://static.rust-lang.org/rustup/archive/$RUSTUP/$target/rustup-init" "$RUSTUP_SHA256"
+        fetch solana.tar.bz2 "https://github.com/anza-xyz/agave/releases/download/v$SOLANA/solana-release-$target.tar.bz2" "$SOLANA_SHA256"
+        fetch bin/anchor "https://github.com/otter-sec/anchor/releases/download/v$ANCHOR/anchor-$ANCHOR-$target" "$ANCHOR_SHA256"
+        chmod +x "$tools/rustup-init" "$tools/bin/anchor"
+        "$tools/rustup-init" -y --no-modify-path --profile minimal --default-toolchain "$RUSTUP_TOOLCHAIN" -c rustfmt -c clippy
+        tar -xjf "$tools/solana.tar.bz2" -C "$tools"
+        printf '%s\n' "CARGO_HOME=$CARGO_HOME" "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
+        printf '%s\n' "$tools/bin" "$CARGO_HOME/bin" "$tools/solana-release/bin" >> "$GITHUB_PATH"
+    - name: Install a tool for nightly Rust
+      if: inputs.nightly-tool != ''
+      shell: bash
+      env:
+        TOOL: ${{ inputs.nightly-tool }}
+      run: |
+        rustup toolchain install "$RUST_NIGHTLY" --profile minimal -c llvm-tools
+        cargo install --locked "$TOOL"

@@ -15,11 +15,7 @@ fn the_dearest_mint_fits_the_limit_we_tell_callers_to_set() {
         let mut env = Env::ready(kind);
         env.minter(TARGET / 2 * 3 - 20);
         let user = env.user();
-        let (misses, id) = (0..20_000)
-            .map(|number| id_at(START, number))
-            .map(|id| (misses(&user.pk(), id), id))
-            .max()
-            .unwrap();
+        let (misses, id) = worst_id(&user);
         let args = args::MintRam {
             id,
             ram: 1,
@@ -33,6 +29,24 @@ fn the_dearest_mint_fits_the_limit_we_tell_callers_to_set() {
         println!("mint_ram near 150%, {misses} bumps that don't work: {used} compute units");
         assert!(used < u64::from(MINT_LIMIT), "{used}");
     }
+}
+
+/// The other tests use random wallets, and must not fail once in a while because of one.
+#[test]
+fn bad_luck_with_a_wallet_fails_no_other_test() {
+    let mut env = Env::ready(Kind::Token2022);
+    env.minter(TARGET / 2 * 3 - 20);
+    let user = env.user();
+    let (_, id) = worst_id(&user);
+    let used = env.mint_ram(&user, id, 1, FUNDS).unwrap();
+    // Which the default wouldn't have been enough for. Coverage runs without counting units.
+    assert!(cfg!(coverage) || used.compute_units_consumed > 200_000);
+}
+
+/// The id of 20,000 with which a mint costs the most, and how many bumps don't work with it.
+fn worst_id(user: &User) -> (u32, u64) {
+    let ids = (0..20_000).map(|number| id_at(START, number));
+    ids.map(|id| (misses(&user.pk(), id), id)).max().unwrap()
 }
 
 /// How many bumps don't work for the three addresses that a mint creates.
@@ -49,22 +63,6 @@ fn misses(minter: &Pubkey, id: u64) -> u32 {
         .iter()
         .map(|bump| u32::from(u8::MAX - bump))
         .sum()
-}
-
-/// The instruction that sets a transaction's compute limit.
-fn limit(units: u32) -> Instruction {
-    budget(&[&[2], &units.to_le_bytes()[..]].concat())
-}
-
-/// An instruction of the compute budget program.
-fn budget(data: &[u8]) -> Instruction {
-    Instruction {
-        program_id: "ComputeBudget111111111111111111111111111111"
-            .parse()
-            .unwrap(),
-        accounts: vec![],
-        data: data.to_vec(),
-    }
 }
 
 /// A transaction holds 1232 bytes. The site also makes a RAM account and sets the compute

@@ -59,48 +59,8 @@ impl World {
         );
         assert_eq!(config.total_staked, m.total_staked);
 
-        // Of the RAM mint only the supply and the link ever change.
-        let (base, metadata) = self.mint_and_metadata(&ram_key());
-        let authority = Some(config_key()).into();
-        assert_eq!((base.mint_authority, base.decimals), (authority, DECIMALS));
-        assert!(base.is_initialized && base.freeze_authority.is_none());
-        assert_eq!(metadata.name, staking::RAM_NAME);
-        assert_eq!(metadata.symbol, staking::RAM_SYMBOL);
-        assert_eq!(metadata.uri, m.ram_uri);
-        self.check_collection();
-    }
-
-    /// Nothing about it changes but the count, and that can't ever stop a mint.
-    fn check_collection(&self) {
-        let data = self.env.svm.get_account(&collection_key()).unwrap().data;
-        let mint = StateWithExtensions::<MintState>::unpack(&data).unwrap();
-        assert_eq!((mint.base.supply, mint.base.decimals), (0, 0));
-        assert!(mint.base.mint_authority.is_none() && mint.base.freeze_authority.is_none());
-        let group = mint.get_extension::<TokenGroup>().unwrap();
-        assert_eq!(u64::from(group.size), self.model.opened);
-        assert_eq!(u64::from(group.max_size), u64::MAX);
-        assert_eq!(group.update_authority.get(), Some(config_key()));
-        assert_eq!(group.mint, collection_key());
-    }
-
-    /// A mint of the program's, with metadata of its own that only the config can change.
-    fn mint_and_metadata(&self, key: &Pubkey) -> (MintState, TokenMetadata) {
-        let data = self.env.svm.get_account(key).unwrap().data;
-        let mint = StateWithExtensions::<MintState>::unpack(&data).unwrap();
-        let metadata = mint.get_variable_len_extension::<TokenMetadata>().unwrap();
-        assert_eq!(metadata.mint, *key);
-        assert_eq!(metadata.update_authority.0, config_key());
-        assert!(metadata.additional_metadata.is_empty());
-        let pointer = mint.get_extension::<MetadataPointer>().unwrap();
-        assert_eq!(pointer.metadata_address.0, *key);
-        // No instruction moves either. For an NFT nobody could.
-        let mover = if *key == ram_key() {
-            config_key()
-        } else {
-            Pubkey::default()
-        };
-        assert_eq!(pointer.authority.0, mover);
-        (mint.base, metadata)
+        check_ram_mint(&self.env, &m.ram_uri);
+        check_collection(&self.env, m.opened);
     }
 
     /// An account that isn't there may still have SOL that somebody sent.
@@ -167,7 +127,7 @@ impl World {
         let closer = mint.get_extension::<MintCloseAuthority>().unwrap();
         let closer = Option::<Pubkey>::from(closer.close_authority);
         assert_eq!(closer, Some(config_key()));
-        let (_, metadata) = self.mint_and_metadata(&self.nfts[n]);
+        let (_, metadata) = mint_and_metadata(&self.env, &self.nfts[n]);
         // docs/ram.md: the start and the end of the address, so that locks can be told apart.
         let address = self.nfts[n].to_string();
         let ends = (&address[..4], &address[address.len() - 4..]);
@@ -206,4 +166,48 @@ impl World {
         };
         assert_eq!(Some(got), self.model.slots[n].0[s]);
     }
+}
+
+/// Nothing about it changes but the count, and that can't ever stop a mint.
+pub fn check_collection(env: &Env, opened: u64) {
+    let data = env.data(&collection_key());
+    let mint = StateWithExtensions::<MintState>::unpack(&data).unwrap();
+    assert_eq!((mint.base.supply, mint.base.decimals), (0, 0));
+    assert!(mint.base.mint_authority.is_none() && mint.base.freeze_authority.is_none());
+    let group = mint.get_extension::<TokenGroup>().unwrap();
+    assert_eq!(u64::from(group.size), opened);
+    assert_eq!(u64::from(group.max_size), u64::MAX);
+    assert_eq!(group.update_authority.get(), Some(config_key()));
+    assert_eq!(group.mint, collection_key());
+}
+
+/// Of the RAM mint only the supply and the link ever change.
+pub fn check_ram_mint(env: &Env, uri: &str) {
+    let (base, metadata) = mint_and_metadata(env, &ram_key());
+    let authority = Some(config_key()).into();
+    assert_eq!((base.mint_authority, base.decimals), (authority, DECIMALS));
+    assert!(base.is_initialized && base.freeze_authority.is_none());
+    assert_eq!(metadata.name, staking::RAM_NAME);
+    assert_eq!(metadata.symbol, staking::RAM_SYMBOL);
+    assert_eq!(metadata.uri, uri);
+}
+
+/// A mint of the program's, with metadata of its own that only the config can change.
+fn mint_and_metadata(env: &Env, key: &Pubkey) -> (MintState, TokenMetadata) {
+    let data = env.data(key);
+    let mint = StateWithExtensions::<MintState>::unpack(&data).unwrap();
+    let metadata = mint.get_variable_len_extension::<TokenMetadata>().unwrap();
+    assert_eq!(metadata.mint, *key);
+    assert_eq!(metadata.update_authority.0, config_key());
+    assert!(metadata.additional_metadata.is_empty());
+    let pointer = mint.get_extension::<MetadataPointer>().unwrap();
+    assert_eq!(pointer.metadata_address.0, *key);
+    // No instruction moves either. For an NFT nobody could.
+    let mover = if *key == ram_key() {
+        config_key()
+    } else {
+        Pubkey::default()
+    };
+    assert_eq!(pointer.authority.0, mover);
+    (mint.base, metadata)
 }

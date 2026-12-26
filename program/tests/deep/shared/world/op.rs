@@ -160,6 +160,10 @@ pub enum Op {
     Accept {
         by: usize,
     },
+    /// Once more, which nobody can.
+    Initialize {
+        by: usize,
+    },
 }
 
 /// A link of `len` bytes, or more if it can't be that short.
@@ -343,6 +347,13 @@ impl World {
                 let new_authority = pk(to);
                 let args = ix::ProposeAuthority { new_authority };
                 (instruction(admin(by), args), by)
+            }
+            Op::Initialize { by } => {
+                let args = ix::Initialize {
+                    cooldown_secs: COOLDOWN,
+                    target: TARGET,
+                };
+                (instruction(env.initialize_accounts(pk(by)), args), by)
             }
             Op::Accept { by } => {
                 let accounts = staking::accounts::AcceptAuthority {

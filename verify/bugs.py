@@ -3,14 +3,18 @@
 
     bugs.py list                  the names
     bugs.py apply <name> <src>    change a copy of the program's src in place
+    bugs.py check                 each of them still fits the program
 
 Never apply one to the real source: `mutants.py` and `certora/build.sh <name>` make a
 copy first.
 
-A bug is a file, a text that must be in it exactly once, and what replaces that text.
+A bug is a file, a text that must be in it exactly once, and what replaces that text. On top of
+those written here there is one for every account check, which `checks.py` finds by itself.
 """
 import pathlib
 import sys
+
+import checks
 
 MINT, BURN, UNLOCK = (f"instructions/{name}.rs" for name in ("mint_ram", "burn_ram", "unlock"))
 STAKE, UNSTAKE, WITHDRAW = (f"instructions/{name}.rs" for name in ("stake", "unstake", "withdraw"))
@@ -112,6 +116,15 @@ BUGS = {
     "withdraw-any-position": (WITHDRAW, THE_POSITION, ""),
     "withdraw-any-vault": (WITHDRAW, RAM_VAULT, ""),
     "withdraw-to-anyone": (WITHDRAW, "token::mint = ram_mint, token::authority = owner", "token::mint = ram_mint"),
+    # Sums that can't go wrong, and still must not wrap around if they do.
+    "total-wraps-up": (CONFIG, "            .checked_add(amount)\n            .ok_or(StakingError::Overflow)?;", "            .wrapping_add(amount);"),
+    "total-stops-at-zero": (CONFIG, "            .checked_sub(amount)\n            .ok_or(StakingError::Overflow)?;", "            .saturating_sub(amount);"),
+    "clock-wraps": (CONFIG, "        Clock::get()?\n            .unix_timestamp\n            .checked_add(self.cooldown_secs)\n            .ok_or(StakingError::Overflow.into())", "        Ok(Clock::get()?\n            .unix_timestamp\n            .wrapping_add(self.cooldown_secs))"),
+    "staked-wraps": (POSITION, "            .staked\n            .checked_add(amount)\n            .ok_or(StakingError::Overflow)?;", "            .staked\n            .wrapping_add(amount);"),
+    "pending-ram-wraps": (POSITION, "            .pending\n            .checked_add(amount)\n            .ok_or(StakingError::Overflow)?;", "            .pending\n            .wrapping_add(amount);"),
+    "pending-tiny-wraps": (LOCK, "            .checked_add(tiny)\n            .ok_or(StakingError::Overflow)?;", "            .wrapping_add(tiny);"),
+    "lock-closes-with-a-debt": (LOCK, "self.minted == 0 && ", ""),
+    "link-without-metadata": ("tokens/metadata.rs", "let mut metadata = read_metadata(mint)?;", "let mut metadata = read_metadata(mint).unwrap_or_default();"),
     # Time, to the second.
     "ready-a-second-late": (WAITING, "Clock::get()?.unix_timestamp >= unlock_at", "Clock::get()?.unix_timestamp > unlock_at"),
     "claim-first-a-second-late": (WAITING, "Clock::get()?.unix_timestamp < unlock_at", "Clock::get()?.unix_timestamp <= unlock_at"),
@@ -140,6 +153,8 @@ BUGS = {
     "mintable-mint": (TINY_MINT, "state.base.mint_authority.is_none()\n            && ", ""),
     "any-decimals": (TINY_MINT, "\n            && state.base.decimals == TINY_DECIMALS", ""),
     "fee-mints-allowed": (TINY_MINT, "ExtensionType::MetadataPointer\n", "ExtensionType::MetadataPointer | ExtensionType::TransferFeeConfig\n"),
+    "unreadable-mints-allowed": (TINY_MINT, "    let state = StateWithExtensions::<MintState>::unpack(&data)\n        .map_err(|_| error!(StakingError::UnsupportedMint))?;", "    let Ok(state) = StateWithExtensions::<MintState>::unpack(&data) else { return Ok(()) };"),
+    "unknown-extensions-allowed": (TINY_MINT, "        .get_extension_types()\n        .map_err(|_| error!(StakingError::UnsupportedMint))?;", "        .get_extension_types()\n        .unwrap_or_default();"),
     "closable-mints-allowed": (TINY_MINT, "ExtensionType::MetadataPointer\n", "ExtensionType::MetadataPointer | ExtensionType::MintCloseAuthority\n"),
     # The curve.
     "curve-rounds-down": (CURVE, ".div_ceil(ONE);", " / ONE;"),
@@ -169,18 +184,34 @@ BUGS = {
 }
 
 
-def apply(name, src):
+NAMES = [*BUGS, *checks.all_checks()]
+
+
+def planted(name, src):
+    """The files that change, with what is in them then."""
+    if name not in BUGS:
+        return checks.all_checks(src)[name]
     file, old, new = BUGS[name]
     path = pathlib.Path(src) / file
     text = path.read_text()
     if text.count(old) != 1:
         sys.exit(f"{name}: {file} has its text {text.count(old)} times, want 1. Fix bugs.py")
-    path.write_text(text.replace(old, new))
+    return {path: text.replace(old, new)}
+
+
+def apply(name, src):
+    for path, text in planted(name, src).items():
+        path.write_text(text)
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["list"]:
-        print("\n".join(BUGS))
+        print("\n".join(NAMES))
+    elif sys.argv[1:2] == ["check"]:
+        for name in NAMES:
+            changes = planted(name, checks.SRC)
+            assert any(path.read_text() != text for path, text in changes.items()), name
+        print(f"All {len(NAMES)} fit.")
     elif len(sys.argv) == 4 and sys.argv[1] == "apply":
         apply(*sys.argv[2:])
     else:

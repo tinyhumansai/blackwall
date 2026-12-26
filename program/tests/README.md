@@ -41,9 +41,49 @@ cargo test --test staking compute -- --nocapture   # shows what the calls cost
 | `stake/closing.rs` | Closing an empty position, and reopening it |
 | `security_txt.rs` | The contact in the built file, for whoever finds a problem |
 | `attacks/lock_accounts.rs`, `attacks/stake_accounts.rs` | Every instruction with one wrong account at a time |
+| `attacks/every_account.rs` | Every account of every instruction, wrong in one way at a time: not signed, read-only, at another address, another program's, of another type, or there already |
+| `attacks/broken_state.rs` | Sums that can't go wrong, and must not wrap around if they do |
 | `attacks/signers.rs` | Acting for someone else |
 | `attacks/ram_mint.rs` | Going straight to the RAM mint |
 | `invariants/` | Thousands of random steps, checked against a model after each one |
 | `harness/` | The chain, and one method per instruction. Start in its `mod.rs` |
 
-The curve has its own tests, which need no build, in `src/curve/tests.rs`.
+The curve has its own tests, which need no build, in `src/curve/tests.rs`. `direct/` tests what no
+transaction can reach.
+
+`deep/` compares the program with a model of it after every transaction, on random inputs. They
+are also the inputs of the fuzzer. Start in `deep/shared/world/mod.rs`.
+
+## Coverage
+
+```sh
+anchor build --ignore-keys
+verify/coverage.py                          # about 2 minutes
+verify/coverage.py --tests "--test deep"    # what one suite reaches
+```
+
+It needs `rustup toolchain install nightly -c llvm-tools` and `cargo install cargo-llvm-cov`. It
+fails if any line, branch or way out of a function is missed that [`UNREACHED.md`](UNREACHED.md)
+doesn't explain, and CI runs it. How it counts, and what it can't see, is at the top of the
+script.
+
+What it can't see are Anchor's account checks. For those there is a second count: how many of
+them a test misses when they are left out.
+
+```sh
+verify/mutants.py --checks --tests "--test staking"    # under 10 minutes with --jobs 6
+```
+
+That and the other bugs it can plant are described in [`verify/`](../../verify/README.md).
+
+## Fuzzing
+
+```sh
+anchor build --ignore-keys
+verify/fuzz.py                              # a minute for each of two fuzzers, on all cores
+verify/fuzz.py --seconds 3600 --coverage    # longer, and then what the inputs reach
+```
+
+It needs a nightly Rust and `cargo install cargo-fuzz`. An input that fails is made smaller and
+saved in `deep/inputs`, and `cargo test --test deep` runs it from then on. CI runs the first of
+these.

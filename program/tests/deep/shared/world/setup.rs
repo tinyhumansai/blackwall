@@ -28,6 +28,8 @@ impl World {
         let mut env = Env::new(kind, exts, false);
         let svm = std::mem::take(&mut env.svm);
         // Signatures are not what this looks at, and they are slow.
+        // The chain cuts the log after 10,000 bytes, and with it the event of a second mint.
+        let svm = svm.with_log_bytes_limit(None);
         env.svm = svm.with_sigverify(false).with_transaction_history(0);
         // With the treasury's 974M, what users have makes up all the TINY there is.
         let (target, funds) = match setup {
@@ -52,7 +54,7 @@ impl World {
         let agents = [users[0].pk(), Pubkey::new_unique()];
 
         let first = env.now();
-        let (strange, sets) = strange_accounts(&mut env, &users, &agents, exts);
+        let (strange, sets, copies) = strange_accounts(&mut env, &users, &agents, exts);
         // The first one was used for those, and is closed.
         let ids = std::array::from_fn(|n| {
             let time = if n == 0 { first } else { env.now() };
@@ -93,6 +95,7 @@ impl World {
             model,
             strange,
             sets,
+            copies,
             seen: Seen::new(),
         };
         world.check();
@@ -101,14 +104,7 @@ impl World {
 
     fn copy(&self) -> World {
         World {
-            env: Env {
-                svm: self.env.svm.clone(),
-                kind: self.env.kind,
-                deployer: self.env.deployer.insecure_clone(),
-                mint: self.env.mint,
-                mint_authority: self.env.mint_authority.insecure_clone(),
-                treasury: self.env.treasury,
-            },
+            env: self.env.copy(),
             users: self
                 .users
                 .iter()
@@ -123,6 +119,7 @@ impl World {
             model: self.model.clone(),
             strange: self.strange.clone(),
             sets: self.sets.clone(),
+            copies: self.copies.clone(),
             seen: Seen::new(),
         }
     }
@@ -143,6 +140,31 @@ impl Env {
     }
 }
 
+impl Env {
+    /// A collection of the deployer's own that the config may add members to. Anyone can make
+    /// one, and naming the config takes no signature.
+    fn false_collection(&mut self) -> Pubkey {
+        let (program, maker) = (spl_token_2022::ID, self.deployer.insecure_clone());
+        let types = [ExtensionType::GroupPointer];
+        let space = ExtensionType::try_calculate_account_len::<MintState>(&types).unwrap();
+        let (mint, by) = (self.blank(program, space), maker.pubkey());
+        let ixs = [
+            group_pointer::instruction::initialize(&program, &mint, None, Some(mint)).unwrap(),
+            token_ix::initialize_mint2(&program, &mint, &by, None, 0).unwrap(),
+            spl_token_group_interface::instruction::initialize_group(
+                &program,
+                &mint,
+                &mint,
+                &by,
+                Some(config_key()),
+                u64::MAX,
+            ),
+        ];
+        self.send(&ixs, &[&maker]).unwrap();
+        mint
+    }
+}
+
 /// What somebody could pass instead of the right account: everything the program has, and
 /// things made to look like it.
 fn strange_accounts(
@@ -150,7 +172,7 @@ fn strange_accounts(
     users: &[User],
     agents: &[Pubkey],
     exts: &[Ext],
-) -> (Vec<Pubkey>, Vec<Fakes>) {
+) -> (Vec<Pubkey>, Vec<Fakes>, Vec<(Pubkey, Pubkey)>) {
     let mut strange = vec![env.treasury, Pubkey::new_unique(), SYSTEM, staking::ID, ATA];
     // Another mint like TINY, with accounts for everyone.
     let mint = env.mint;
@@ -175,7 +197,9 @@ fn strange_accounts(
     for user in users {
         let account = env.token_account(program, fake, &user.pk());
         let by = maker.pubkey();
-        let ix = token_ix::mint_to(&program, &fake, &account, &by, &[], 1 << 50).unwrap();
+        // Enough to stake, and so little that the curve has room for more.
+        let some = 2 * staking::MIN_STAKE;
+        let ix = token_ix::mint_to(&program, &fake, &account, &by, &[], some).unwrap();
         env.send(&[ix], &[&maker]).unwrap();
         ram.push((user.ram, account));
     }
@@ -183,17 +207,24 @@ fn strange_accounts(
     let (by, to) = (maker.pubkey(), config_key());
     let ix = token_ix::set_authority(&program, &fake, Some(&to), kind, &by, &[]).unwrap();
     env.send(&[ix], &[&maker]).unwrap();
-    // The vaults' owner has other accounts too.
-    strange.push(env.tiny_account(&config_key()));
-    strange.push(env.ram_account(&config_key()));
+    // The vaults' owner has other accounts too, with enough in them to pay from.
+    for other in [
+        env.tiny_account(&config_key()),
+        env.ram_account(&config_key()),
+    ] {
+        let mut account = env.svm.get_account(&other).unwrap();
+        account.data[64..72].copy_from_slice(&(1u64 << 50).to_le_bytes());
+        env.svm.set_account(other, account).unwrap();
+        strange.push(other);
+    }
+    let group = env.false_collection();
+    strange.push(group);
     // NFTs that look like a lock's. For that there has to be a lock, which then closes.
     let id = id_at(env.now(), IDS[0]);
     let nft = nft_key(&users[0].pk(), id);
     env.mint_ram(&users[0], id, RAM, u64::MAX).unwrap();
-    for user in users {
-        let (copy, account) = env.copy_nft(user, &nft);
-        strange.extend([copy, account]);
-    }
+    let copies: Vec<_> = users.iter().map(|user| env.copy_nft(user, &nft)).collect();
+    strange.extend(copies.iter().flat_map(|(copy, account)| [*copy, *account]));
     // The right bytes under another program.
     for real in [config_key(), lock_of(&nft), nft] {
         let mut forged = env.svm.get_account(&real).unwrap();
@@ -215,11 +246,11 @@ fn strange_accounts(
     strange.push(collection_key());
 
     // Somebody else's things instead of one's own, all or some.
-    let mut sets = vec![tiny, ram];
+    let mut sets = vec![tiny, ram, vec![(collection_key(), group)]];
     for (a, b) in [(0, 1), (1, 2), (2, 0)] {
         let (from, to): (&User, &User) = (&users[a], &users[b]);
         sets.push(vec![(from.tiny, to.tiny), (from.ram, to.ram)]);
     }
     strange.extend(sets.iter().take(2).flatten().map(|(_, fake)| *fake));
-    (strange, sets)
+    (strange, sets, copies)
 }

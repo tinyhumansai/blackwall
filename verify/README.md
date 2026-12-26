@@ -8,25 +8,23 @@ with one pool. Until it is rewritten, take nothing here as proven.
 
 | Part | Run it | State |
 | --- | --- | --- |
-| Replay, in the normal tests | `cargo test --test deep`, after `anchor build --ignore-keys` | Passes in about 5 s. The model in `world.rs` is of the pool |
-| Fuzzers | see below | Work. Only short runs, and no planted bug tried on them yet |
-| Planted bugs | `verify/mutants.py [--jobs N] [--tests "--test staking"] [<bug>...]` | Works. The patterns in `bugs.py` are for the pool's code |
+| Coverage | [`verify/coverage.py`](../program/tests/README.md#coverage) | Works, and CI runs it |
+| Fuzzers | [`verify/fuzz.py`](../program/tests/README.md#fuzzing) | Work, and CI runs them for a minute. `cargo test --test deep` runs the same rules on a few fixed inputs |
+| Planted bugs | `verify/mutants.py [--jobs N] [--tests "--test staking"] [--fuzz SECONDS] [--checks] [<bug>...]` | Works. `bugs.py` has those written by hand, and `checks.py` makes one for every account check |
 | Mainnet state | `verify/mainnet/refresh.sh` | Only the TINY mint is saved. No test uses it yet |
 | Certora | `verify/certora/build.sh`, then `prove.sh <file.so> <rule>...` | An earlier version of the one rule built, and the prover stopped on it with an error. The version here, with the changes meant to fix that, has not been compiled. No rule has been proven |
 
 ## Fuzzing
 
-From `verify/`. The flag lets the program's `cdylib` link on a Mac:
-
-```sh
-RUSTFLAGS="-Clink-arg=-Wl,-undefined,dynamic_lookup" cargo +nightly fuzz build --fuzz-dir fuzz -s none
-mkdir -p fuzz/corpus/curve
-fuzz/target/aarch64-apple-darwin/release/curve fuzz/corpus/curve -max_len=32 -max_total_time=60
-```
-
 `curve` compares prices with the exact integral, computed with 200 bits after the point
 in `tests/deep/shared/oracle.rs`. `sequences` sends transactions to the built program and
-to a model, and compares them after each.
+to a model, and compares them after each. Between those it forges: it takes a transaction that
+would work, puts wrong accounts or somebody else's into it, and expects an account check to
+refuse it. One input in four is about `initialize` instead.
+
+In a minute on one core it catches 114 of the 122 bugs in `bugs.py`. The other eight need what no
+transaction can make: sums past 64 bits, a RAM mint without metadata, or a TINY mint that
+Token-2022 can't read. `attacks/broken_state.rs` and `direct/` catch those.
 
 ## The series F
 
