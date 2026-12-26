@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Mistakes to plant in the program, to see that the tests, fuzzers and rules notice.
+
+    bugs.py list                  the names
+    bugs.py apply <name> <src>    change a copy of the program's src in place
+
+Never apply one to the real source: `mutants.py` and `certora/build.sh <name>` make a
+copy first.
+
+A bug is a file, a text that must be in it exactly once, and what replaces that text.
+"""
+import pathlib
+import sys
+
+MINT, BURN, UNLOCK = (f"instructions/{name}.rs" for name in ("mint_ram", "burn_ram", "unlock"))
+STAKE, UNSTAKE, WITHDRAW = (f"instructions/{name}.rs" for name in ("stake", "unstake", "withdraw"))
+INIT, ADMIN = "instructions/initialize.rs", "instructions/admin/"
+LOCK, POSITION, CONFIG = "state/lock.rs", "state/position.rs", "state/config.rs"
+NFT, TRANSFERS, CURVE = "tokens/lock_nft.rs", "tokens/transfers.rs", "curve.rs"
+WAITING, SETTINGS, TINY_MINT = "checks/waiting.rs", "checks/settings.rs", "checks/tiny_mint.rs"
+HOLDER = "checks/holder.rs"
+RAM_MINT = "seeds = [RAM_SEED], bump = config.ram_bump"
+TINY_VAULT, RAM_VAULT = "seeds = [VAULT_SEED], bump", "seeds = [RAM_VAULT_SEED], bump"
+UNSIGNED = "/// CHECK: a planted bug\n    pub {}: UncheckedAccount<'info>"
+THE_LOCK = "        seeds = [LOCK_SEED, nft_mint.key().as_ref()],\n        bump = lock.bump,\n"
+THE_POSITION = "        seeds = [STAKE_SEED, owner.key().as_ref(), position.agent.as_ref()],\n        bump = position.bump,\n"
+
+BUGS = {
+    # Minting.
+    "mint-ignores-pause": (MINT, "require!(!accounts.config.paused, StakingError::Paused);", ""),
+    "mint-ignores-max": (MINT, "require!(tiny <= max_tiny, StakingError::PriceMoved);", "let _ = max_tiny;"),
+    "mint-zero": (MINT, "require!(ram > 0, StakingError::ZeroAmount);", ""),
+    "mint-locks-more": (MINT, "locked: tiny,", "locked: tiny + 1,"),
+    "mint-owes-less": (MINT, "minted: ram,", "minted: ram - ram / 1000,"),
+    "mint-charges-less": (MINT, "        &accounts.owner,\n        tiny,", "        &accounts.owner,\n        tiny - 1,"),
+    "mint-too-much-ram": (MINT, "        ),\n        ram,\n", "        ),\n        ram + 1,\n"),
+    "mint-old-price": (MINT, "curve::cost(accounts.ram_mint.supply, ram,", "curve::cost(accounts.config.total_staked, ram,"),
+    "mint-any-tiny": (MINT, ", has_one = tiny_mint", ""),
+    "mint-any-vault": (MINT, TINY_VAULT, ""),
+    "mint-any-ram-mint": (MINT, RAM_MINT, ""),
+    # The NFT.
+    "nft-can-be-minted-again": (NFT, """    set_authority(
+        CpiContext::new_with_signer(
+            token_program.key(),
+            SetAuthority {
+                current_authority: config.to_account_info(),
+                account_or_mint: mint.to_account_info(),
+            },
+            signer,
+        ),
+        AuthorityType::MintTokens,
+        None,
+    )""", """    let _ = |set: SetAuthority<'static>| {
+        set_authority(CpiContext::new(token_program.key(), set), AuthorityType::MintTokens, None)
+    };
+    Ok(())"""),
+    "nft-two-of-them": (NFT, "        1,\n    )?;\n    set_authority", "        2,\n    )?;\n    set_authority"),
+    "nft-minter-can-freeze": (MINT, "        mint::authority = config,\n", "        mint::authority = config,\n        mint::freeze_authority = owner,\n"),
+    "nft-minter-can-close": (MINT, "extensions::close_authority::authority = config", "extensions::close_authority::authority = owner"),
+    "holder-without-the-nft": (HOLDER, "require!(holder_nft.amount == 1, StakingError::NotHolder);", ""),
+    "holder-has-listed-it": (HOLDER, "require!(holder_nft.delegate.is_none(), StakingError::Listed);", ""),
+    # Burning.
+    "burn-against-any-lock": (BURN, THE_LOCK, ""),
+    "burn-with-anyones-nft": (BURN, "        token::authority = holder,\n        token::token_program", "        token::token_program"),
+    "burn-with-any-nft": (BURN, "        token::mint = nft_mint,\n", ""),
+    "burn-any-ram-mint": (BURN, RAM_MINT, ""),
+    "burn-unsigned": (BURN, "pub holder: Signer<'info>", UNSIGNED.format("holder")),
+    "burn-no-holder-check": (BURN, "check_holder(&accounts.holder_nft)?;", ""),
+    "burn-destroys-less": (BURN, "        ),\n        ram,\n", "        ),\n        ram - 1,\n"),
+    "burn-no-claim-first": (BURN, "check_none_ready(accounts.lock.pending, accounts.lock.unlock_at)?;", ""),
+    "burn-more-than-minted": (LOCK, "require!(ram <= self.minted, StakingError::MoreThanMinted);", "let ram = ram.min(self.minted);"),
+    "burn-frees-more": (LOCK, "let tiny = u64::try_from(share)", "let tiny = u64::try_from((share + 1).min(self.locked.into()))"),
+    "burn-ignores-min": (LOCK, "require!(tiny >= min_tiny, StakingError::FreesLess);", "let _ = min_tiny;"),
+    "burn-keeps-debt": (LOCK, "self.minted -= ram;", ""),
+    "burn-keeps-locked": (LOCK, "self.locked -= tiny;", ""),
+    "burn-forgets-earlier": (LOCK, "self.pending = self\n            .pending\n            .checked_add(tiny)\n            .ok_or(StakingError::Overflow)?;", "self.pending = tiny;"),
+    "burn-keeps-clock": (LOCK, "self.unlock_at = unlock_at;", "if self.unlock_at == 0 { self.unlock_at = unlock_at; }"),
+    # Unlocking.
+    "unlock-any-lock": (UNLOCK, THE_LOCK, ""),
+    "unlock-with-anyones-nft": (UNLOCK, "        token::authority = holder,\n        token::token_program", "        token::token_program"),
+    "unlock-with-any-nft": (UNLOCK, "        token::mint = nft_mint,\n", ""),
+    "unlock-to-anyone": (UNLOCK, "token::mint = tiny_mint, token::authority = holder", "token::mint = tiny_mint"),
+    "unlock-any-vault": (UNLOCK, TINY_VAULT, ""),
+    "unlock-unsigned": (UNLOCK, "pub holder: Signer<'info>", UNSIGNED.format("holder")),
+    "unlock-no-holder-check": (UNLOCK, "check_holder(&accounts.holder_nft)?;", ""),
+    "unlock-pays-more": (UNLOCK, "        tiny,\n    )?;", "        tiny + 1,\n    )?;"),
+    "unlock-no-wait": (LOCK, "check_pending(self.pending, self.unlock_at)?;", ""),
+    "unlock-keeps-pending": (LOCK, "Ok(std::mem::take(&mut self.pending))", "Ok(self.pending)"),
+    "unlock-closes-early": (LOCK, "self.locked == 0 && self.minted == 0 && self.pending == 0", "self.pending == 0"),
+    "unlock-never-closes": (LOCK, "self.locked == 0 && self.minted == 0 && self.pending == 0", "false"),
+    "unlock-leaves-the-lock": (UNLOCK, "accounts.lock.close(accounts.holder.to_account_info())?;", ""),
+    # Staking.
+    "stake-ignores-pause": (STAKE, "require!(!accounts.config.paused, StakingError::Paused);", ""),
+    "stake-skips-total": (STAKE, "accounts.config.record_stake(amount)?;", ""),
+    "stake-any-size": (POSITION, "require!(self.staked >= MIN_STAKE, StakingError::StakeTooSmall);", ""),
+    "stake-moves-less": (STAKE, "        &accounts.owner,\n        amount,", "        &accounts.owner,\n        amount - 1,"),
+    "stake-any-vault": (STAKE, RAM_VAULT, ""),
+    "stake-any-ram-mint": (STAKE, "#[account(" + RAM_MINT + ")]", ""),
+    "unstake-skips-total": (UNSTAKE, "config.record_unstake(amount)?;", ""),
+    "unstake-no-claim-first": (UNSTAKE, "check_none_ready(position.pending, position.unlock_at)?;", ""),
+    "unstake-any-position": (UNSTAKE, THE_POSITION, ""),
+    "unstake-keeps-clock": (POSITION, "self.unlock_at = unlock_at;", "if self.unlock_at == 0 { self.unlock_at = unlock_at; }"),
+    "unstake-leaves-dust": (POSITION, "self.staked == 0 || self.staked >= MIN_STAKE", "true"),
+    "unstake-forgets-earlier": (POSITION, "self.pending = self\n            .pending\n            .checked_add(amount)\n            .ok_or(StakingError::Overflow)?;", "self.pending = amount;"),
+    "withdraw-no-wait": (POSITION, "check_pending(self.pending, self.unlock_at)?;", ""),
+    "withdraw-keeps-pending": (POSITION, "Ok(std::mem::take(&mut self.pending))", "Ok(self.pending)"),
+    "withdraw-pays-more": (WITHDRAW, "        amount,\n    )?;", "        amount + 1,\n    )?;"),
+    "withdraw-always-closes": (WITHDRAW, "if position.staked == 0 {", "{"),
+    "withdraw-never-closes": (WITHDRAW, "if position.staked == 0 {", "if false {"),
+    "withdraw-any-position": (WITHDRAW, THE_POSITION, ""),
+    "withdraw-any-vault": (WITHDRAW, RAM_VAULT, ""),
+    "withdraw-to-anyone": (WITHDRAW, "token::mint = ram_mint, token::authority = owner", "token::mint = ram_mint"),
+    # Time, to the second.
+    "ready-a-second-late": (WAITING, "Clock::get()?.unix_timestamp >= unlock_at", "Clock::get()?.unix_timestamp > unlock_at"),
+    "claim-first-a-second-late": (WAITING, "Clock::get()?.unix_timestamp < unlock_at", "Clock::get()?.unix_timestamp <= unlock_at"),
+    # The authority and its limits.
+    "cooldown-any": (ADMIN + "set_cooldown.rs", "check_cooldown(cooldown_secs)?;", ""),
+    "cooldown-any-at-first": (INIT, "check_cooldown(cooldown_secs)?;", ""),
+    "cooldown-no-minimum": (SETTINGS, "(MIN_COOLDOWN_SECS..=MAX_COOLDOWN_SECS)", "(0..=MAX_COOLDOWN_SECS)"),
+    "cooldown-no-maximum": (SETTINGS, "(MIN_COOLDOWN_SECS..=MAX_COOLDOWN_SECS)", "(MIN_COOLDOWN_SECS..=i64::MAX)"),
+    "target-no-floor": (SETTINGS, "require!(target >= MIN_TARGET, StakingError::TargetTooLow);", "let _ = target;"),
+    "target-all-of-tiny": (SETTINGS, "tiny_supply / 2", "tiny_supply"),
+    "target-any-step": (ADMIN + "set_target.rs", "* 10 <= u128::from(old_target)", "* 5 <= u128::from(old_target)"),
+    "target-any-time": (ADMIN + "set_target.rs", ">= TARGET_INTERVAL_SECS", ">= TARGET_INTERVAL_SECS - 1"),
+    "target-raised-while-paused": (ADMIN + "set_target.rs", "require!(!config.paused, StakingError::Paused);", ""),
+    "target-no-cap": (ADMIN + "set_target.rs", "check_target_cap(target, ctx.accounts.tiny_mint.supply)?;", ""),
+    "target-no-interval-after-pause": (ADMIN + "set_paused.rs", "config.paused && !paused", "false"),
+    "target-by-anyone": (ADMIN + "set_target.rs", "        has_one = authority,\n", ""),
+    "target-any-tiny-mint": (ADMIN + "set_target.rs", "        has_one = tiny_mint,\n", ""),
+    "accept-by-anyone": (ADMIN + "authority.rs", "config.pending_authority == Some(new_authority)", "config.pending_authority.is_some() || new_authority != config.authority"),
+    "accept-stays-open": (ADMIN + "authority.rs", "config.pending_authority = None;", ""),
+    # initialize.
+    "anyone-initializes": (INIT, "program_data.upgrade_authority_address == Some(authority.key())", "program_data.upgrade_authority_address.is_some()"),
+    "other-program-data": (INIT, "program.programdata_address()? == Some(program_data.key())", "program.programdata_address()?.is_some()"),
+    "any-first-target": (INIT, "check_target_cap(target, ctx.accounts.tiny_mint.supply)?;", ""),
+    "any-mint": (INIT, "check_mint(&ctx.accounts.tiny_mint.to_account_info())?;", ""),
+    "freezable-mint": (TINY_MINT, "            && state.base.freeze_authority.is_none()\n", ""),
+    "mintable-mint": (TINY_MINT, "state.base.mint_authority.is_none()\n            && ", ""),
+    "any-decimals": (TINY_MINT, "\n            && state.base.decimals == TINY_DECIMALS", ""),
+    "fee-mints-allowed": (TINY_MINT, "ExtensionType::MetadataPointer\n", "ExtensionType::MetadataPointer | ExtensionType::TransferFeeConfig\n"),
+    "closable-mints-allowed": (TINY_MINT, "ExtensionType::MetadataPointer\n", "ExtensionType::MetadataPointer | ExtensionType::MintCloseAuthority\n"),
+    # The curve.
+    "curve-rounds-down": (CURVE, ".div_ceil(ONE);", " / ONE;"),
+    "curve-starts-high": (CURVE, "integral(from * ONE / target)", "integral((from * ONE).div_ceil(target))"),
+    "curve-ends-low": (CURVE, "integral((to * ONE).div_ceil(target))", "integral(to * ONE / target)"),
+    "curve-stops-early": (CURVE, "while term > 0 {", "while term > 1 << 20 {"),
+    "curve-too-flat": (CURVE, "(3 * n + 1)", "(3 * n + 2)"),
+    "curve-past-the-end": (CURVE, "require!(2 * to <= 3 * target, StakingError::PastCurve);", "require!(to <= 2 * target, StakingError::PastCurve);"),
+    # Events.
+    "event-mint-wrong-tiny": (MINT, "        ram,\n        tiny,\n    });", "        ram,\n        tiny: ram,\n    });"),
+    "event-stake-wrong-after": (STAKE, "staked_after: accounts.position.staked,", "staked_after: amount,"),
+}
+
+
+def apply(name, src):
+    file, old, new = BUGS[name]
+    path = pathlib.Path(src) / file
+    text = path.read_text()
+    if text.count(old) != 1:
+        sys.exit(f"{name}: {file} has its text {text.count(old)} times, want 1. Fix bugs.py")
+    path.write_text(text.replace(old, new))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["list"]:
+        print("\n".join(BUGS))
+    elif len(sys.argv) == 4 and sys.argv[1] == "apply":
+        apply(*sys.argv[2:])
+    else:
+        sys.exit(__doc__)

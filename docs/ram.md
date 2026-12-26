@@ -1,0 +1,234 @@
+# RAM: the program's design
+
+What `program/` does with RAM, precisely enough to build and audit.
+On mainnet, but not open and not audited.
+
+RAM is what earns inference. It follows DIEM on Base: lock a token on a curve to mint it,
+burn it to open the lock, stake it to use it. Each lock is held as an NFT, so it can be
+sent or sold. The program is on mainnet, initialised and paused, with 0.01009 RAM that we
+minted as a test. So it has accounts, and a change to their layouts needs a migration.
+
+## Flow
+
+| Instruction | Who | Effect |
+| --- | --- | --- |
+| `mint_ram(id, ram, max_tiny)` | anyone | Locks TINY at the curve's price in a new lock, mints `ram` and the lock's NFT to them |
+| `stake(amount)` | any RAM holder | Moves RAM into the RAM vault; it counts for `agent` |
+| `unstake(amount)` | same holder | Stops counting at once, starts the cooldown |
+| `withdraw()` | same holder | Returns the pending RAM after the cooldown |
+| `burn_ram(ram, min_tiny)` | the NFT's holder | Burns RAM from their wallet and starts the cooldown of that lock's TINY |
+| `unlock()` | the NFT's holder | Pays them the pending TINY after the cooldown |
+| `set_target(target)` | authority | Moves the curve's target supply |
+| `set_ram_uri(uri)` | authority | Changes the link in the RAM mint's metadata |
+
+Also `initialize(cooldown_secs, target)`, `set_cooldown`, `set_paused`,
+`propose_authority` and `accept_authority`. TINY must have 6 decimals and no mint
+authority, or "half of all TINY" would mean nothing.
+
+**A lock and its debt.** Every mint makes its own `Lock`, which records the TINY locked and
+the RAM minted against it (`minted`). Burning needs `ram <= minted`, wherever that RAM came
+from, and frees `floor(locked * ram / minted)` TINY; burning all of `minted` frees all of
+`locked`. It is refused (`FreesLess`) when that is below `min_tiny`: a burn cannot be
+undone, and this way a server that lies about the locks cannot make someone burn against
+the wrong one. Locks never mix, so each gives back what its mint paid, whatever anyone else
+does. RAM bought on the market can be staked, but frees TINY only together with a lock.
+
+**The lock's NFT.** Whoever holds it controls the lock: they burn RAM against it, and the
+TINY goes to them. The minter keeps no power over it. The minter picks the `id`, which only
+has to be unused by them. The NFT moves with everything in the lock, the TINY that is
+cooling down included.
+
+- `burn_ram` and `unlock` take the holder's token account and need: its mint is the lock's
+  NFT, its owner signs, its amount is 1, and it has no delegate (`Listed`). Marketplaces
+  that list by delegation keep the NFT in the seller's wallet; without that rule a seller
+  could empty the lock while it is for sale. They can still cancel the listing, empty it,
+  and list it again, so a buyer must look at what is in the lock when they buy.
+- A lost or destroyed NFT leaves its TINY locked for good. Nobody can replace it.
+- When nothing is left in a lock, `unlock` burns the NFT and closes its token account, its
+  mint and the lock. All of that rent goes to the holder.
+
+**Compared with DIEM.** The same: the price of minting, the debt, what a burn frees, the
+cooldown that adds up and restarts, RAM that trades freely. Different on purpose: DIEM
+keeps one lock per wallet and averages its mints, where locks here are separate and can be
+sold; its curve is a table of 256 steps that its owner can replace at any time, where this
+is the formula itself with bounds on the target; and the limits below that DIEM lacks.
+
+**RAM that is gone.** RAM burned directly through the token program, or sent to a lost
+wallet, cannot come back, and the debt it was minted against stays. If minters have sold
+RAM and some of it is then destroyed, the last of the locks cannot find enough RAM to
+open fully. Minting more does not help, because it adds as much debt as RAM. Anyone
+who sells or sends RAM takes this risk, and the site and docs must say so.
+
+**Paused** stops `mint_ram` and `stake`. `unstake`, `withdraw`, `burn_ram` and `unlock`
+never check it. A holder without the RAM still needs to get it first.
+
+**Cooldown.** The one existing setting, 25 hours to 14 days and 7 days now, applies to both. The minimum
+is a day plus a margin for clocks and caches: allowances are daily, so with less the same
+RAM could earn for two agents on one day. A second `unstake` or `burn_ram` on the same
+account restarts the clock for everything still cooling down in it. When something in it
+has finished cooling down, they are refused (`ClaimFirst`) until it is taken out, so
+tokens that are ready are never locked again.
+
+**Smallest stake.** `stake` must leave at least 0.01 RAM (10,000 units) in the position, and
+`unstake` must leave that or nothing, so that nobody can cheaply bury an agent under tiny
+positions. Unstaking all of it always works.
+
+**Rent.** `withdraw` closes a position with nothing left in it, and the rent goes to the owner.
+
+## Curve
+
+All amounts are base units; TINY and RAM both have 6 decimals. With `S` the RAM mint's
+supply and `T` the target:
+
+```text
+rate(S)       = 1,000,000 x e^(2 (S/T)^3)             TINY for 1 RAM
+cost(S, r, T) = the integral of rate from S to S + r
+```
+
+The integer version below may differ from the true integral by a few base units (0.000003
+TINY at today's sizes). It never charges less than 1,000,000 per unit.
+
+A mint pays the integral, not the rate before it: otherwise one large mint would get
+everything at the starting price. Splitting a mint does not make it cheaper.
+
+The supply is the mint's own, so RAM burned directly through the token program lowers the
+price for the next minter. It does not reduce the burner's debt.
+
+In integers, exactly (Rust `u128`, and Go must match to the unit):
+
+```text
+ONE = 2^56
+F(x):                                      // integral of e^(2 t^3) from 0 to x
+    x3  = ((x*x >> 56) * x) >> 56
+    a, sum, n = ONE, x, 0
+    while a > 0:
+        n  += 1
+        a   = ((a * (2*x3)) >> 56) / n     // floor
+        sum += ((a * x) >> 56) / (3n + 1)  // floor
+    return sum
+
+a    = floor(S * ONE / T)
+b    = ceil((S + r) * ONE / T)
+cost = ceil(1,000,000 * T * (F(b) - F(a)) / ONE)
+```
+
+`curve_vectors.json` holds the expected results. Both implementations test
+against that one file.
+
+**The end of the curve.** A mint that would take supply above 150% of the target is
+refused (`PastCurve`). The rate there is already 854 times the base, and it bounds the
+arithmetic: `b <= 1.5 * ONE`, so nothing above overflows `u128` for a target the cap
+allows. The bound is checked before the arithmetic, not after.
+
+## Target
+
+- **First value** in `initialize`, 100 RAM, then `set_target` by the authority.
+- **Floor:** 1 RAM.
+- **Cap:** a target may only be set or raised if `cost(0, T, T) <= tiny_mint.supply / 2`,
+  that is, half of all TINY is locked when supply reaches it. Lowering never checks the
+  cap, so a shrinking TINY supply cannot jam it.
+- **Step:** at most 10% up or down from the current value, and at most once in 24 hours.
+- **Not while paused:** the target cannot be raised while paused. Otherwise the authority
+  could shut everyone out, lower the price over days and mint alone. Opening again starts
+  the 24 hours, so everyone has a day at the old target before it can move.
+
+The step bounds the target, not the price, which moves much more. With supply at the
+target, the next RAM goes from about 7.4 times the base to 4.5 times after a 10% raise, and
+to 15.5 times after a 10% cut. Further along the curve the jump is larger. Raising the
+target favours whoever mints first after it. The authority can make sure that is itself: in
+one transaction it can raise the target by a step, mint, and pause.
+
+Lowering the target below the supply is allowed. Minting then costs more or is refused,
+and the server scales allowances down. Nobody's lock changes.
+
+## RAM mint
+
+Token-2022, 6 decimals, address `[RAM_SEED]`, a seed chosen only for the address it gives. The mint authority is the config PDA. No
+freeze authority and no extension except metadata (`MetadataPointer` to itself and
+`TokenMetadata`: name `RAM`, symbol `RAM`, uri `https://blackwall.fund/ram.json`), whose
+update authority is the config PDA. Only `set_ram_uri` signs for it, and changes only the uri:
+trackers keep the picture they found under a link, so a new picture needs a new link. It must
+start with `https://blackwall.fund/` (`BadUriStart`) and be at most 100 bytes (`UriTooLong`).
+The authority pays the rent if the mint grows. It works while paused. The name and symbol never
+change.
+
+## Lock NFT
+
+Token-2022, 0 decimals, address `[b"lock_nft", minter, id as u64 little-endian]`, supply 1
+for good: `mint_ram` mints one to the minter's associated token account and then removes the
+mint authority. No freeze authority, no permanent delegate, no transfer rules. Extensions:
+`MetadataPointer` to itself, `TokenMetadata` (name `RAM Lock`, symbol `RAMLOCK`, uri
+`https://blackwall.fund/locks/<mint>.json`; update authority the config PDA, which has no
+instruction for it) and `MintCloseAuthority`, the config PDA, used only by `unlock`.
+
+Our server answers the uri with what the lock holds right now, and an image. It is for
+display: only the `Lock` account counts.
+
+## Accounts
+
+Anchor accounts, fields in this order.
+
+```text
+Config    seeds [b"config"]
+    authority: Pubkey, pending_authority: Option<Pubkey>, tiny_mint: Pubkey,
+    cooldown_secs: i64, total_staked: u64 (RAM), target: u64, target_set_at: i64,
+    paused: bool, bump: u8, ram_bump: u8
+Position  seeds [b"stake", owner, agent]     unchanged, but in RAM
+    agent: Pubkey, owner: Pubkey, staked: u64, pending: u64, unlock_at: i64, bump: u8
+Lock      seeds [b"lock", nft mint]
+    nft: Pubkey, minter: Pubkey, id: u64, locked: u64 (TINY), minted: u64 (RAM),
+    pending: u64 (TINY), unlock_at: i64, bump: u8
+TINY vault  seeds [b"vault"]       token account of the config PDA
+RAM vault   seeds [b"ram_vault"]   token account of the config PDA
+RAM mint    seeds [RAM_SEED]
+Lock NFT    seeds [b"lock_nft", minter, id as u64 little-endian]
+```
+
+## Instruction accounts
+
+In this order. `s` signer, `w` writable. Token accounts of the owner may be any token
+account they own with the right mint.
+
+```text
+mint_ram    owner (s,w), config, nft_mint (w, init), lock (w, init),
+            owner_nft (w, init, associated), tiny_mint, vault (w), owner_tiny (w),
+            ram_mint (w), owner_ram (w), tiny_token_program, ram_token_program,
+            associated_token_program, system_program
+stake       owner (s,w), agent, config (w), position (w, init if needed), ram_mint,
+            ram_vault (w), owner_ram (w), ram_token_program, system_program
+unstake     owner (s), config (w), position (w)
+withdraw    owner (s,w), config, position (w), ram_mint, ram_vault (w), owner_ram (w),
+            ram_token_program
+burn_ram    holder (s), config, lock (w), nft_mint, holder_nft, ram_mint (w),
+            holder_ram (w), ram_token_program
+unlock      holder (s,w), config, lock (w), nft_mint (w), holder_nft (w), tiny_mint,
+            vault (w), holder_tiny (w), tiny_token_program, ram_token_program
+set_target  authority (s), config (w), tiny_mint
+set_ram_uri authority (s,w), config, ram_mint (w), ram_token_program, system_program
+```
+
+Arguments are `u64`, little-endian, in the order given above, except the uri: its length in bytes
+as a little-endian `u32`, then the bytes.
+
+## What must always hold
+
+1. TINY vault balance >= the sum of `locked + pending` over all locks.
+2. RAM vault balance >= the sum of `staked + pending` over all positions.
+3. `config.total_staked` = the sum of `staked`.
+4. RAM supply <= the sum of `minted` over all locks.
+5. No instruction takes TINY from the vault except `unlock`, to the holder of that lock's
+   NFT, who signs.
+6. Nobody can mint RAM for less than the curve's price, in one mint or many.
+7. Every open lock has exactly one NFT mint, whose supply never exceeds 1, and no lock's
+   numbers change through anyone but its holder.
+8. No way out (`unstake`, `withdraw`, `burn_ram`, `unlock`) depends on the pause, the
+   target or the authority.
+9. Burning all RAM owed on a lock always frees exactly the TINY its mint paid.
+
+## What the authority can do
+
+It can pause, set the cooldown within its bounds for later exits, move the target as
+above, point the RAM mint's metadata at another page of our site, and hand the role over. A stolen authority could hand itself over for good; only
+the upgrade authority could undo that. It cannot take tokens from a vault or change a
+lock, its NFT or a position. The upgrade authority can replace the program, so it can reach both
+vaults.

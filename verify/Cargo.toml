@@ -1,0 +1,46 @@
+# Fuzzers for the staking program. See verify/README.md.
+
+[package]
+name = "staking-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Not part of the program's workspace: other flags, and its own lock file.
+[workspace]
+
+[dependencies]
+anchor-lang = "1.2.2"
+anchor-spl = "1.2.2"
+libfuzzer-sys = "0.4"
+litesvm = "0.18.5"
+num-bigint = "0.4"
+solana-account = "4.3"
+solana-clock = "3.2"
+solana-keypair = "3.1"
+solana-message = "4.2"
+solana-signer = "3.0"
+solana-transaction = "4.1"
+# Not by the link: cargo would take this folder for its workspace.
+staking = { path = "../program", features = ["no-entrypoint"] }
+
+[profile.release]
+debug = 1
+overflow-checks = true
+
+[[bin]]
+name = "curve"
+path = "fuzz_targets/curve.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sequences"
+path = "fuzz_targets/sequences.rs"
+test = false
+doc = false
+bench = false

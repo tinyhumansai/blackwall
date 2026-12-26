@@ -1,0 +1,45 @@
+# The program and its CVLR rules, built for the Certora prover. `build.sh` puts the
+# program's own source under `gen/`, unchanged but for the curve and the added rules.
+# See verify/README.md.
+
+[workspace]
+members = [".", "spl"]
+resolver = "2"
+
+[package]
+name = "staking-rules"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+name = "staking"
+path = "gen/src/lib.rs"
+
+[features]
+default = []
+certora = ["no-entrypoint", "no-idl", "no-log-ix-name"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = []
+custom-heap = []
+custom-panic = []
+anchor-debug = []
+idl-build = []
+
+[dependencies]
+anchor-lang = { version = "1.2.2", features = ["init-if-needed"] }
+# The real crate with models in place of its CPI calls.
+anchor-spl = { path = "spl", package = "token-model" }
+cvlr = "0.6.6"
+cvlr-solana = "0.6.1"
+
+[lints.rust]
+unexpected_cfgs = "allow"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1

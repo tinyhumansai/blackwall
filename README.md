@@ -1,0 +1,55 @@
+# Blackwall contracts
+
+People lock TINY to mint RAM, burn RAM to get that TINY back, and stake RAM so that an agent
+gets inference. Each lock is held as an NFT and can be sold. It is a Solana program written
+with Anchor.
+
+**On mainnet, but paused and not audited.** One key, the deployer's, can still upgrade it and
+change its settings. That moves to a multisig before it opens. The design is specified in
+[`docs/ram.md`](docs/ram.md). [blackwall.fund](https://blackwall.fund) is the site that uses it.
+
+| | Address |
+| --- | --- |
+| Program | [`BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY`](https://explorer.solana.com/address/BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY) |
+| RAM mint | `BLKZ7mAXfXZ8MPwejngAPgDLrAsdDWCKqt93JTFRRRAM` |
+
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| [`program/src/`](program/src/README.md) | The program. Its README is a map of the modules |
+| [`program/tests/`](program/tests/README.md) | Tests that run the built program |
+| [`docs/ram.md`](docs/ram.md) | The specification: rules, accounts, and what must always hold |
+| [`verify/`](verify/README.md) | Fuzzers, planted bugs and proofs. In progress |
+| `curve_vectors.json` | Prices that the program, the server and the site must all agree on |
+| `Anchor.toml`, `Cargo.toml` | The workspace. Anchor looks in `programs/` unless told, so `Anchor.toml` names `program` |
+| `target/` | Built files, not in git. `deploy/staking.so` is the program, `idl/staking.json` its interface |
+
+## Build and test
+
+You need Rust, the Solana toolchain and Anchor 1.2.2. Run these in this folder:
+
+```sh
+anchor build --ignore-keys   # builds the program and its IDL
+cargo test                   # tests the program that was just built
+```
+
+The tests load the built file, so after changing the program, build before testing. They run
+in this process, without a validator or a network.
+
+`--ignore-keys` is there because a build makes a new keypair in `target/deploy/` if there is
+none, and that isn't the program's. The program's own keypair is only needed to deploy. It is
+not in this repository and must never be.
+
+Before committing:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo doc --no-deps          # the documentation, in target/doc/staking
+```
+
+## Security and licence
+
+Report vulnerabilities as [SECURITY.md](SECURITY.md) says. Licensed under
+[Apache 2.0](LICENSE).

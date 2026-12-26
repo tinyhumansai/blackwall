@@ -1,0 +1,22 @@
+; Which functions the prover replaces instead of reading their code. Everything not
+; named here is read. One line each: a qualifier and a regular expression.
+
+; The prover's own.
+#[inline(never)] ^(.*::)?CVT_.*$
+
+; It has models of these: memory, the allocator, and arithmetic wider than a register.
+#[inline(never)] ^(memcpy|memmove|memset|memcmp)$
+#[inline(never)] ^sol_(memcpy|memmove|memset|memcmp)_$
+#[inline(never)] ^__(rust|rg)_(alloc|alloc_zeroed|dealloc|realloc)$
+#[inline(never)] ^__(multi3|udivti3|umodti3|ashlti3|lshrti3|ashrti3)$
+
+; Text, for logs and errors. No rule looks at any.
+#[inline(never)] ^.* as core::fmt::[A-Za-z]+>::fmt$
+#[inline(never)] ^core::fmt::.*$
+#[inline(never)] ^alloc::fmt::format.*$
+#[inline(never)] ^solana_address::write_as_base58$
+
+; Making and dropping Anchor's errors. Every run that has one ends without a result.
+#[inline(never)] ^<anchor_lang_error::Error as core::convert::From<.*>>::from$
+#[inline(never)] ^core::ptr::drop_in_place<.*[Ee]rror.*>$
+#[inline(never)] ^std::io::error::Error::new$

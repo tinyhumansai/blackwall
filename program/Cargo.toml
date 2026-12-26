@@ -1,0 +1,40 @@
+[package]
+name = "staking"
+version = "0.1.0"
+description = "Blackwall staking program (draft, unaudited)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "staking"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+custom-heap = []
+custom-panic = []
+anchor-debug = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+
+[dependencies]
+anchor-lang.workspace = true
+anchor-spl.workspace = true
+
+[dev-dependencies]
+litesvm = "0.18.5"
+num-bigint = "0.4"
+serde_json = "1.0"
+solana-account = "4.3"
+solana-clock = "3.2"
+solana-keypair = "3.1"
+solana-message = "4.2"
+solana-signer = "3.0"
+solana-transaction = "4.1"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

@@ -1,0 +1,12 @@
+{
+  "tiny_mint": {
+    "address": "2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump",
+    "slot": 486253879
+  },
+  "token_2022": {
+    "slot": 486253886,
+    "deployed_slot": 460497271,
+    "upgradeable": true,
+    "sha256": "3dde54d202caa2d10514fd58a154df5f26f07643f9f5fd0402ff08084f0cb954"
+  }
+}
