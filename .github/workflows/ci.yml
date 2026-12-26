@@ -58,3 +58,22 @@ jobs:
             { echo "Run: anchor build --ignore-keys && cp target/idl/staking.json idl/" >&2; exit 1; }
       # They load the program that was just built.
       - run: cargo test --locked
+
+  deploy-tool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: deploy/go.mod
+          cache-dependency-path: deploy/go.sum
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet . && go vet -tags rehearsal .
+      - run: go test -race .

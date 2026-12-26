@@ -22,6 +22,7 @@ minting and staking are open. The design is specified in [`docs/ram.md`](docs/ra
 | [`program/tests/`](program/tests/README.md) | Tests that run the built program |
 | [`docs/ram.md`](docs/ram.md) | The specification: rules, accounts, and what must always hold |
 | [`verify/`](verify/README.md) | Fuzzers, planted bugs and proofs. In progress |
+| [`deploy/`](deploy/README.md) | The command that deploys the program, step by step, and its rehearsal |
 | `idl/staking.json` | The program's interface, for whoever calls it. CI checks that it is what the build gives |
 | `curve_vectors.json` | Prices that the program, the server and the site must all agree on |
 | `Anchor.toml`, `Cargo.toml` | The workspace. Anchor looks in `programs/` unless told, so `Anchor.toml` names `program` |
