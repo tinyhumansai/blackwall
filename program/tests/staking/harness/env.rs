@@ -116,11 +116,19 @@ impl Env {
 
     /// Sends a transaction. The first signer pays the fee.
     ///
+    /// Unless `ixs` says how many compute units it may use, it gets as many as a transaction can.
+    /// With the default, a mint fails now and then for an unlucky wallet.
+    ///
     /// - `ixs`: its instructions, which all happen or none.
     /// - `signers`: everyone who has to sign.
     pub fn send(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> Outcome {
         self.svm.expire_blockhash();
-        let message = Message::new(ixs, Some(&signers[0].pubkey()));
+        let mut ixs = ixs.to_vec();
+        if ixs.iter().all(|ix| ix.program_id != BUDGET) {
+            // Last, so that the others keep their place.
+            ixs.push(limit(1_400_000));
+        }
+        let message = Message::new(&ixs, Some(&signers[0].pubkey()));
         let tx = Transaction::new(signers, message, self.svm.latest_blockhash());
         self.svm.send_transaction(tx).map_err(|failed| {
             let text = format!("{:?}: {}", failed.err, failed.meta.logs.join("\n"));

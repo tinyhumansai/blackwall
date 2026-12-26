@@ -105,3 +105,20 @@ pub(super) fn program_data_key() -> Pubkey {
     )
     .0
 }
+
+/// The program that a transaction tells what it may cost.
+pub const BUDGET: Pubkey = anchor_lang::pubkey!("ComputeBudget111111111111111111111111111111");
+
+/// An instruction of the compute budget program.
+pub fn budget(data: &[u8]) -> Instruction {
+    Instruction {
+        program_id: BUDGET,
+        accounts: vec![],
+        data: data.to_vec(),
+    }
+}
+
+/// The one that sets how many compute units a transaction may use.
+pub fn limit(units: u32) -> Instruction {
+    budget(&[&[2], &units.to_le_bytes()[..]].concat())
+}
