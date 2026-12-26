@@ -36,6 +36,29 @@ fn only_the_deployer_initializes_and_only_once() {
     assert!(env.initialize(COOLDOWN, TARGET).is_err());
 }
 
+/// Anyone can deploy a program, and is the upgrade authority of that one.
+#[test]
+fn a_program_of_their_own_makes_nobody_the_deployer() {
+    let mut env = Env::new(Kind::Legacy, &[], false);
+    let thief = env.wallet();
+    let (theirs, their_data) = env.deploy_their_own(thief.pubkey());
+    let mut with_their_data = env.initialize_accounts(thief.pubkey());
+    with_their_data.program_data = their_data;
+    let mut all_theirs = env.initialize_accounts(thief.pubkey());
+    all_theirs.program_data = their_data;
+    all_theirs.program = theirs;
+    for (accounts, want) in [
+        (with_their_data, code(StakingError::NotDeployer)),
+        (all_theirs, PROGRAM_ID),
+    ] {
+        let args = staking::instruction::Initialize {
+            cooldown_secs: COOLDOWN,
+            target: TARGET,
+        };
+        fails(env.call(accounts, args, &thief), want);
+    }
+}
+
 #[test]
 fn initialize_creates_a_ram_mint_only_the_program_controls() {
     // Someone can send SOL to the addresses first; it must not get in the way.
