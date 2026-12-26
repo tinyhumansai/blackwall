@@ -11,7 +11,7 @@ pub const MAX_TARGET: u64 = 4_627_548_467_154;
 /// `verify/curve/Error.lean`, for every mint up to the target and up to 150% of it.
 fn bounds(top: u64, target: u64) -> (u64, u64) {
     let (below, above) = if top <= target { (54, 69) } else { (365, 2075) };
-    let steps = |n: u128| (n * 1_000_000 * u128::from(target) >> 56) as u64;
+    let steps = |n: u128| ((n * 1_000_000 * u128::from(target)) >> 56) as u64;
     (steps(below), steps(above) + 1)
 }
 
