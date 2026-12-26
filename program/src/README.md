@@ -12,6 +12,7 @@
 | `constants.rs` | Account seeds and limits |
 | `errors.rs` | What is refused, and when |
 | `events.rs` | What is written to the log |
+| `security.rs` | Where to report a problem, readable in the built program |
 
 An instruction reads the same way each time. Anchor checks the accounts, as listed in the
 struct at the top of the file. The handler checks what was asked, changes the numbers in

@@ -24,6 +24,7 @@ idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
 [dependencies]
 anchor-lang.workspace = true
 anchor-spl.workspace = true
+solana-security-txt.workspace = true
 
 [dev-dependencies]
 litesvm = "0.18.5"

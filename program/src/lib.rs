@@ -32,6 +32,9 @@ mod errors;
 #[warn(missing_docs)]
 mod events;
 mod instructions;
+// A program that builds this one in must not carry our contact.
+#[cfg(not(feature = "no-entrypoint"))]
+mod security;
 #[warn(missing_docs)]
 mod state;
 mod tokens;

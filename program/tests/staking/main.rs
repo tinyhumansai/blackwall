@@ -8,4 +8,5 @@ mod harness;
 mod invariants;
 mod locks;
 mod nft;
+mod security_txt;
 mod stake;

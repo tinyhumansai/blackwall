@@ -36,6 +36,7 @@ cargo test --test staking compute -- --nocapture   # shows what the calls cost
 | `stake/waiting.rs` | Staking, unstaking, and the wait |
 | `stake/amounts.rs` | The smallest stake, and refused amounts |
 | `stake/closing.rs` | Closing an empty position, and reopening it |
+| `security_txt.rs` | The contact in the built file, for whoever finds a problem |
 | `attacks/lock_accounts.rs`, `attacks/stake_accounts.rs` | Every instruction with one wrong account at a time |
 | `attacks/signers.rs` | Acting for someone else |
 | `attacks/ram_mint.rs` | Going straight to the RAM mint |
