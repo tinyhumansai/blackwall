@@ -24,8 +24,9 @@ impl Bytes<'_> {
     }
 
     /// An amount: often the most there is, one more, or right at the smallest stake.
-    fn amount(&mut self, most: u64) -> u64 {
-        match self.below(10) {
+    pub fn amount(&mut self, most: u64) -> u64 {
+        match self.below(11) {
+            10 => u64::MAX - self.below(2) as u64,
             0 => 0,
             1 => 1,
             2 | 3 => most,
@@ -63,7 +64,8 @@ pub fn time(m: &Model, bytes: &mut Bytes) -> i64 {
         0 => m.now,
         n => waits[bytes.below(n)],
     };
-    match bytes.below(5) {
+    match bytes.below(6) {
+        5 => next + 1,
         0 => m.now + 1 + bytes.byte() as i64,
         1 => m.now + bytes.byte() as i64 * 60 * 60,
         2 | 3 => next,
@@ -197,7 +199,16 @@ fn id(m: &Model, n: usize, bytes: &mut Bytes) -> u64 {
         4 => window + 1,
         5 => -window - 1,
         // The harness takes an id below 2^32 for a short name.
-        6 => return bytes.word() | 1 << 32,
+        6 => {
+            // Any that this lock ever had, or anything at all.
+            let mine =
+                |&&(u, id): &&(usize, u64)| u == n / IDS.len() && id as u32 == IDS[n % IDS.len()];
+            let used: Vec<_> = m.used.iter().filter(mine).collect();
+            if used.is_empty() || bytes.below(2) == 0 {
+                return bytes.word() | 1 << 32;
+            }
+            return used[bytes.below(used.len())].1;
+        }
         7 => bytes.byte() as i64 * 60 * 60,
         8..=10 => bytes.word() as i64 % (window + 1),
         _ => 0,
@@ -334,7 +345,10 @@ fn with_nft(m: &Model, u: usize, likely: bool, bytes: &mut Bytes) -> Op {
 fn settings(m: &Model, u: usize, bytes: &mut Bytes) -> Op {
     let by = if bytes.below(8) == 0 { u } else { m.authority };
     let secs = |bytes: &mut Bytes, at: i64| at - 1 + bytes.below(3) as i64;
-    match bytes.below(16) {
+    match bytes.below(17) {
+        16 => Op::Initialize {
+            by: bytes.below(USERS + 1),
+        },
         0..=6 => {
             let step = m.target / 10;
             let target = match bytes.below(8) {

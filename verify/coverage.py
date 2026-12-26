@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Runs the tests on the program's own code and says which lines and branches they reach.
 
-    coverage.py [--tests ARGS] [--html]
+    coverage.py [--tests ARGS] [--inputs FOLDER] [--html]
 
 Fails if anything is missed that program/tests/UNREACHED.md doesn't explain, or if that file
 explains something that is reached. ARGS go to `cargo test`, to see what one suite reaches,
-for example --tests "--test deep"; then nothing fails. --html also writes a page.
+for example --tests "--test deep". --inputs only runs what a fuzzer kept in this folder. With
+either of them it lists what is missed, and nothing fails. --html also writes a page.
 
 Needs `target/deploy/staking.so` (`anchor build --ignore-keys`), cargo-llvm-cov and a nightly
-Rust with llvm-tools.
+Rust with llvm-tools. RUST_NIGHTLY names another one than `nightly`.
 
 How it counts:
 
@@ -31,7 +32,7 @@ import subprocess
 
 import native
 
-COV = ["cargo", "+nightly", "llvm-cov"]
+COV = ["cargo", "+" + os.environ.get("RUST_NIGHTLY", "nightly"), "llvm-cov"]
 OTHERS = r"(tests|verify|registry|anchor-lang|rustc|library)/|curve/tests\.rs"
 UNREACHED = native.ROOT / "program/tests/UNREACHED.md"
 # So that `tests/direct` counts for the file it includes.
@@ -93,8 +94,12 @@ def missed(counts):
 def main():
     args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     args.add_argument("--tests", default="")
+    args.add_argument("--inputs", type=pathlib.Path)
     args.add_argument("--html", action="store_true")
     args = args.parse_args()
+    if args.inputs:
+        args.tests = "--test deep -- every_saved_input"
+        FLAGS["FUZZ_INPUTS"] = str(args.inputs.resolve())
 
     copy = native.copy("native")
     subprocess.run([*COV, "clean", "--workspace"], cwd=copy, check=True)

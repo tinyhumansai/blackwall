@@ -11,10 +11,14 @@
 //! - `read`: from bytes to the next `Op`.
 //! - `setup`: the chains that inputs start from.
 //! - `check`: compares the chain with the model, and with the rules of docs/ram.md.
-//! - `forge`: instructions with one account replaced, or a signature missing.
+//! - `events`: what each one writes to the log.
+//! - `forge`: instructions with wrong accounts, somebody else's, or a signature missing.
+//! - `first`: `initialize`, on chains where it hasn't run yet.
 //! - `leave`: everyone takes out all they can.
 
 mod check;
+mod events;
+mod first;
 mod forge;
 mod leave;
 mod model;
@@ -66,6 +70,8 @@ pub struct World {
     strange: Vec<Pubkey>,
     /// Whole sets of them.
     sets: Vec<Fakes>,
+    /// An NFT for each user that looks like a lock's, with their account that has it.
+    copies: Vec<(Pubkey, Pubkey)>,
     seen: Seen,
 }
 
@@ -79,6 +85,9 @@ impl World {
     pub fn run(data: &[u8]) -> Seen {
         let mut bytes = Bytes(data);
         let setup = bytes.byte();
+        if setup % 8 >= 6 {
+            return first::run(&mut bytes);
+        }
         let mut world = setup::world(setup);
         for _ in 0..MAX_STEPS {
             if bytes.0.is_empty() {
@@ -107,7 +116,7 @@ impl World {
                 }
                 self.execute(&ops);
             }
-            4 | 5 => self.forge(bytes),
+            4..=6 => self.forge(bytes),
             _ => {
                 let op = read::op(&self.model, bytes);
                 self.execute(&[op]);
@@ -147,7 +156,12 @@ impl World {
     #[track_caller]
     fn execute(&mut self, ops: &[Op]) {
         let mut after = self.model.clone();
-        let want = ops.iter().try_for_each(|&op| after.apply(op));
+        let mut steps = vec![after.clone()];
+        let want = ops.iter().try_for_each(|&op| {
+            after.apply(op)?;
+            steps.push(after.clone());
+            Ok(())
+        });
         let mut ixs = Vec::new();
         let mut signers: Vec<Keypair> = Vec::new();
         for &op in ops {
@@ -165,7 +179,12 @@ impl World {
         let signers: Vec<&Keypair> = signers.iter().collect();
         let got = self.env.send(&ixs, &signers);
         let seen = match (&got, want) {
-            (Ok(_), Ok(())) => {
+            (Ok(meta), Ok(())) => {
+                for (i, &op) in ops.iter().enumerate() {
+                    if let Some(data) = self.event(&steps[i], &steps[i + 1], op) {
+                        logged(meta, &data);
+                    }
+                }
                 self.model = after;
                 "ok".into()
             }

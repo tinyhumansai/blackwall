@@ -29,7 +29,13 @@ pub fn fails(result: Outcome, want: u32) {
 /// - `event`: one of the program's events.
 #[track_caller]
 pub fn emitted(meta: &TransactionMetadata, event: impl Event) {
-    let want = format!("Program data: {}", base64(&event.data()));
+    logged(meta, &event.data());
+}
+
+/// The same for the event's bytes.
+#[track_caller]
+pub fn logged(meta: &TransactionMetadata, event: &[u8]) {
+    let want = format!("Program data: {}", base64(event));
     assert!(meta.logs.contains(&want), "no {want} in {:#?}", meta.logs);
 }
 

@@ -1,4 +1,4 @@
-//! The program in two hundred lines. `None` is an account that doesn't exist.
+//! What the program should do, in plain Rust. `None` is an account that doesn't exist.
 
 use staking::{
     MAX_COOLDOWN_SECS, MAX_RAM_URI_LEN, MIN_COOLDOWN_SECS, MIN_STAKE, MIN_TARGET,
@@ -392,6 +392,7 @@ impl Model {
                 self.only_the_authority(by)?;
                 self.pending_authority = Some(to);
             }
+            Op::Initialize { .. } => return Err(ANY),
             Op::Accept { by } => {
                 if self.pending_authority != Some(by) {
                     return no(E::NotPendingAuthority);
