@@ -53,17 +53,9 @@ func deployProgram(ctx context.Context, c *chain, program solana.PrivateKey, fil
 // createProgram makes the program's own account. Not with CreateAccount: the address is
 // public before it is used, and that fails if anyone has sent SOL to it.
 func createProgram(ctx context.Context, c *chain, id solana.PublicKey) ([]solana.Instruction, error) {
-	rent, err := c.rent(ctx, programSize)
+	ixs, err := topUp(ctx, c, id, programSize)
 	if err != nil {
 		return nil, err
-	}
-	has, err := c.lamports(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	var ixs []solana.Instruction
-	if has < rent {
-		ixs = append(ixs, system.NewTransferInstruction(rent-has, c.key.PublicKey(), id).Build())
 	}
 	return append(ixs,
 		system.NewAllocateInstruction(programSize, id).Build(),
