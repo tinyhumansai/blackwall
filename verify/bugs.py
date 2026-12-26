@@ -19,6 +19,7 @@ LOCK, POSITION, CONFIG = "state/lock.rs", "state/position.rs", "state/config.rs"
 NFT, TRANSFERS, CURVE = "tokens/lock_nft.rs", "tokens/transfers.rs", "curve.rs"
 WAITING, SETTINGS, TINY_MINT = "checks/waiting.rs", "checks/settings.rs", "checks/tiny_mint.rs"
 HOLDER = "checks/holder.rs"
+URI = "instructions/admin/set_ram_uri.rs"
 RAM_MINT = "seeds = [RAM_SEED], bump = config.ram_bump"
 TINY_VAULT, RAM_VAULT = "seeds = [VAULT_SEED], bump", "seeds = [RAM_VAULT_SEED], bump"
 UNSIGNED = "/// CHECK: a planted bug\n    pub {}: UncheckedAccount<'info>"
@@ -149,6 +150,12 @@ BUGS = {
     # Events.
     "event-mint-wrong-tiny": (MINT, "        ram,\n        tiny,\n    });", "        ram,\n        tiny: ram,\n    });"),
     "event-stake-wrong-after": (STAKE, "staked_after: accounts.position.staked,", "staked_after: amount,"),
+    # The link.
+    "uri-by-anyone": (URI, ", has_one = authority", ""),
+    "uri-of-any-mint": (URI, RAM_MINT, ""),
+    "uri-to-any-site": (URI, "require!(uri.starts_with(RAM_URI_START), StakingError::BadUriStart);", ""),
+    "uri-of-any-length": (URI, "require!(uri.len() <= MAX_RAM_URI_LEN, StakingError::UriTooLong);", ""),
+    "uri-changes-the-name": ("tokens/metadata.rs", "Field::Uri", "Field::Name"),
 }
 
 

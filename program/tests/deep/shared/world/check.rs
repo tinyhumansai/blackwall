@@ -58,6 +58,35 @@ impl World {
             (m.cooldown, m.paused)
         );
         assert_eq!(config.total_staked, m.total_staked);
+
+        // Of the RAM mint only the supply and the link ever change.
+        let (base, metadata) = self.mint_and_metadata(&ram_key());
+        let authority = Some(config_key()).into();
+        assert_eq!((base.mint_authority, base.decimals), (authority, DECIMALS));
+        assert!(base.is_initialized && base.freeze_authority.is_none());
+        assert_eq!(metadata.name, staking::RAM_NAME);
+        assert_eq!(metadata.symbol, staking::RAM_SYMBOL);
+        assert_eq!(metadata.uri, m.ram_uri);
+    }
+
+    /// A mint of the program's, with metadata of its own that only the config can change.
+    fn mint_and_metadata(&self, key: &Pubkey) -> (MintState, TokenMetadata) {
+        let data = self.env.svm.get_account(key).unwrap().data;
+        let mint = StateWithExtensions::<MintState>::unpack(&data).unwrap();
+        let metadata = mint.get_variable_len_extension::<TokenMetadata>().unwrap();
+        assert_eq!(metadata.mint, *key);
+        assert_eq!(metadata.update_authority.0, config_key());
+        assert!(metadata.additional_metadata.is_empty());
+        let pointer = mint.get_extension::<MetadataPointer>().unwrap();
+        assert_eq!(pointer.metadata_address.0, *key);
+        // No instruction moves either. For an NFT nobody could.
+        let mover = if *key == ram_key() {
+            config_key()
+        } else {
+            Pubkey::default()
+        };
+        assert_eq!(pointer.authority.0, mover);
+        (mint.base, metadata)
     }
 
     /// An account that isn't there may still have SOL that somebody sent.
@@ -124,6 +153,11 @@ impl World {
         let closer = mint.get_extension::<MintCloseAuthority>().unwrap();
         let closer = Option::<Pubkey>::from(closer.close_authority);
         assert_eq!(closer, Some(config_key()));
+        let (_, metadata) = self.mint_and_metadata(&self.nfts[n]);
+        assert_eq!(metadata.name, staking::LOCK_NFT_NAME);
+        assert_eq!(metadata.symbol, staking::LOCK_NFT_SYMBOL);
+        let uri = format!("{}{}.json", staking::LOCK_NFT_URI, self.nfts[n]);
+        assert_eq!(metadata.uri, uri);
     }
 
     fn check_slot(&self, n: usize, s: usize) {

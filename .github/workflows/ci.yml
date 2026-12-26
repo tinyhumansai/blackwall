@@ -51,5 +51,10 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       # Without --ignore-keys the build would want the program's own keypair.
       - run: anchor build --ignore-keys
+      # Servers and explorers read the committed one.
+      - name: idl/staking.json is the program's
+        run: |
+          cmp target/idl/staking.json idl/staking.json ||
+            { echo "Run: anchor build --ignore-keys && cp target/idl/staking.json idl/" >&2; exit 1; }
       # They load the program that was just built.
       - run: cargo test --locked

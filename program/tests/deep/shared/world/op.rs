@@ -135,6 +135,12 @@ pub enum Op {
         by: usize,
         secs: i64,
     },
+    /// To a link of `len` bytes, on our own site or not.
+    SetRamUri {
+        by: usize,
+        ours: bool,
+        len: usize,
+    },
     Propose {
         by: usize,
         to: usize,
@@ -142,6 +148,16 @@ pub enum Op {
     Accept {
         by: usize,
     },
+}
+
+/// A link of `len` bytes, or more if it can't be that short.
+pub fn link(ours: bool, len: usize) -> String {
+    let start = if ours {
+        staking::RAM_URI_START
+    } else {
+        "https://blackwall.fund.example.com/"
+    };
+    format!("{start:x<len$}")
 }
 
 impl Op {
@@ -305,6 +321,11 @@ impl World {
                     cooldown_secs: secs,
                 };
                 (instruction(admin(by), args), by)
+            }
+            Op::SetRamUri { by, ours, len } => {
+                let accounts = env.set_ram_uri_accounts(pk(by));
+                let uri = link(ours, len);
+                (instruction(accounts, ix::SetRamUri { uri }), by)
             }
             Op::Propose { by, to } => {
                 let new_authority = pk(to);

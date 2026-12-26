@@ -1,11 +1,14 @@
 //! The program in two hundred lines. `None` is an account that doesn't exist.
 
-use staking::{MAX_COOLDOWN_SECS, MIN_COOLDOWN_SECS, MIN_STAKE, MIN_TARGET, TARGET_INTERVAL_SECS};
+use staking::{
+    MAX_COOLDOWN_SECS, MAX_RAM_URI_LEN, MIN_COOLDOWN_SECS, MIN_STAKE, MIN_TARGET,
+    TARGET_INTERVAL_SECS,
+};
 
 use super::{
     super::price_rules::price,
     nfts::{Slots, NOT_YOURS, NO_FUNDS},
-    op::Place,
+    op::{link, Place},
     *,
 };
 use StakingError as E;
@@ -37,6 +40,7 @@ pub struct Model {
     pub paused: bool,
     pub authority: usize,
     pub pending_authority: Option<usize>,
+    pub ram_uri: String,
     /// All the TINY and RAM there is.
     pub tiny_supply: u64,
     pub ram_supply: u64,
@@ -348,6 +352,17 @@ impl Model {
                     return no(E::BadCooldown);
                 }
                 self.cooldown = secs;
+            }
+            Op::SetRamUri { by, ours, len } => {
+                self.only_the_authority(by)?;
+                if !ours {
+                    return no(E::BadUriStart);
+                }
+                let uri = link(ours, len);
+                if uri.len() > MAX_RAM_URI_LEN {
+                    return no(E::UriTooLong);
+                }
+                self.ram_uri = uri;
             }
             Op::Propose { by, to } => {
                 self.only_the_authority(by)?;

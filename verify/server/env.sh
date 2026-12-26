@@ -1,5 +1,5 @@
 # Everything for the verification work lives under this directory.
-export BW=$HOME/work/blackwall-verify
+export BW=${BW:-$HOME/verify}
 export TMPDIR=$BW/tmp TMP=$BW/tmp TEMP=$BW/tmp
 export JAVA_HOME=$BW/tools/jdk
 export JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$BW/tmp"

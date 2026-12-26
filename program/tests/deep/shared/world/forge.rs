@@ -164,6 +164,11 @@ impl World {
                 let target = m.target - 1;
                 ops.push(Op::SetTarget { by, target });
                 ops.push(Op::SetPaused { by, paused: true });
+                // One in three each. `find` takes the first.
+                let (ours, len) = (true, 64);
+                ops.push(Op::SetRamUri { by, ours, len });
+                let turn = bytes.below(ops.len());
+                ops.rotate_left(turn);
             }
         }
         // A thief's own lock or position needn't be ready, only the other one that they name.

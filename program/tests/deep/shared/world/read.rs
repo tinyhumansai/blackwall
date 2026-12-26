@@ -1,6 +1,8 @@
 //! From a fuzzer's bytes to the next transaction, with numbers that matter in the model.
 
-use staking::{MAX_COOLDOWN_SECS, MIN_COOLDOWN_SECS, MIN_STAKE, TARGET_INTERVAL_SECS};
+use staking::{
+    MAX_COOLDOWN_SECS, MAX_RAM_URI_LEN, MIN_COOLDOWN_SECS, MIN_STAKE, TARGET_INTERVAL_SECS,
+};
 
 use super::{op::Place, *};
 
@@ -319,7 +321,16 @@ fn settings(m: &Model, u: usize, bytes: &mut Bytes) -> Op {
             };
             Op::SetTarget { by, target }
         }
-        7..=10 => Op::SetPaused {
+        7 => Op::SetRamUri {
+            by,
+            ours: bytes.below(8) > 0,
+            len: match bytes.below(4) {
+                0 => MAX_RAM_URI_LEN + 1,
+                1 => MAX_RAM_URI_LEN,
+                _ => bytes.below(MAX_RAM_URI_LEN),
+            },
+        },
+        8..=10 => Op::SetPaused {
             by,
             paused: bytes.below(3) == 0,
         },
