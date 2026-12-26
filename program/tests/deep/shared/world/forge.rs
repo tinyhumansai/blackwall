@@ -15,12 +15,13 @@ impl World {
         let ix = &mut ixs[0];
         let mut payer = bytes.below(USERS + 1);
         let how = bytes.below(6);
+        let (strange, sets) = self.fakes();
         let what = if how >= 4 {
             // Several that fit together. Which of them is up to the bytes.
             let named = |(real, _): &(Pubkey, Pubkey)| {
                 ix.accounts.iter().any(|account| account.pubkey == *real)
             };
-            let fitting: Vec<_> = self.sets.iter().filter(|s| s.iter().any(named)).collect();
+            let fitting: Vec<_> = sets.iter().filter(|s| s.iter().any(named)).collect();
             if fitting.is_empty() {
                 return;
             }
@@ -55,9 +56,20 @@ impl World {
             // Mostly one of the same kind, which is refused for what it is, not how it looks.
             let looks = |key: &Pubkey| {
                 let found = self.env.svm.get_account(key);
-                found.map(|found| (found.owner, found.data.len()))
+                // A mint or a token account, whatever extensions it has.
+                let is_mint = |data: &[u8]| match data.get(165) {
+                    Some(kind) => *kind == 1,
+                    None => data.len() == MintState::LEN,
+                };
+                found.map(|found| {
+                    let size = match found.owner == spl_token_2022::ID {
+                        true => is_mint(&found.data).into(),
+                        false => found.data.len(),
+                    };
+                    (found.owner, size)
+                })
             };
-            let mut others = self.strange.clone();
+            let mut others = strange.clone();
             if how > 1 {
                 let real = looks(&account.pubkey);
                 others.retain(|other| *other != account.pubkey && looks(other) == real);
@@ -100,6 +112,26 @@ impl World {
             .or_default() += 1;
     }
 
+    /// What to replace accounts with: one by one, and whole sets that fit together.
+    fn fakes(&self) -> (Vec<Pubkey>, Vec<Fakes>) {
+        let (mut strange, mut sets) = (self.strange.clone(), self.sets.clone());
+        for (n, nft) in self.nfts.iter().enumerate() {
+            let accounts = |nft: &Pubkey| -> Vec<Pubkey> {
+                let slots = self.users.iter().map(|user| nft_account(&user.pk(), nft));
+                [*nft, lock_of(nft)].into_iter().chain(slots).collect()
+            };
+            // Another lock and its NFT.
+            let (own, other) = (accounts(nft), accounts(&self.nfts[(n + 1) % LOCKS]));
+            sets.push(own.iter().copied().zip(other).collect());
+            strange.extend(own);
+            // An NFT as if it were RAM or the collection: the config could sign for its
+            // metadata too, and for more members.
+            sets.push(vec![(ram_key(), *nft)]);
+            sets.push(vec![(collection_key(), *nft)]);
+        }
+        (strange, sets)
+    }
+
     /// Whether these are the accounts of the same thing with another lock, whose NFT the
     /// signer has too.
     fn is_honest(&self, op: Op, accounts: &[AccountMeta]) -> bool {
@@ -128,11 +160,15 @@ impl World {
         match bytes.below(8) {
             0 => {
                 let max_tiny = u64::MAX;
-                ops.extend((0..LOCKS).map(|n| Op::Mint {
-                    u: (u + n / IDS.len()) % USERS,
-                    id: n % IDS.len(),
-                    ram: 1,
-                    max_tiny,
+                ops.extend((0..LOCKS).filter_map(|n| {
+                    let (u, k) = ((u + n / IDS.len()) % USERS, n % IDS.len());
+                    m.locks[u * IDS.len() + k].is_none().then_some(Op::Mint {
+                        u,
+                        k,
+                        id: id_at(m.now, IDS[k]),
+                        ram: 1,
+                        max_tiny,
+                    })
                 }));
             }
             1 | 2 => ops.extend(self.held().map(|(n, slot, by)| Op::Burn {

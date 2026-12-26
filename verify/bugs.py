@@ -19,6 +19,7 @@ LOCK, POSITION, CONFIG = "state/lock.rs", "state/position.rs", "state/config.rs"
 NFT, TRANSFERS, CURVE = "tokens/lock_nft.rs", "tokens/transfers.rs", "curve.rs"
 WAITING, SETTINGS, TINY_MINT = "checks/waiting.rs", "checks/settings.rs", "checks/tiny_mint.rs"
 HOLDER = "checks/holder.rs"
+ID = "checks/lock_id.rs"
 URI = "instructions/admin/set_ram_uri.rs"
 RAM_MINT = "seeds = [RAM_SEED], bump = config.ram_bump"
 TINY_VAULT, RAM_VAULT = "seeds = [VAULT_SEED], bump", "seeds = [RAM_VAULT_SEED], bump"
@@ -156,6 +157,15 @@ BUGS = {
     "uri-to-any-site": (URI, "require!(uri.starts_with(RAM_URI_START), StakingError::BadUriStart);", ""),
     "uri-of-any-length": (URI, "require!(uri.len() <= MAX_RAM_URI_LEN, StakingError::UriTooLong);", ""),
     "uri-changes-the-name": ("tokens/metadata.rs", "Field::Uri", "Field::Name"),
+    # Ids and the collection.
+    "id-any-time": (MINT, "check_lock_id(id, Clock::get()?.unix_timestamp)?;", ""),
+    "id-from-the-future": (ID, "now.abs_diff(time) <= LOCK_ID_WINDOW_SECS as u64", "now - time <= LOCK_ID_WINDOW_SECS"),
+    "id-from-the-past": (ID, "now.abs_diff(time) <= LOCK_ID_WINDOW_SECS as u64", "time - now <= LOCK_ID_WINDOW_SECS"),
+    "id-a-second-more": (ID, "<= LOCK_ID_WINDOW_SECS as u64", "<= LOCK_ID_WINDOW_SECS as u64 + 1"),
+    "id-a-second-less": (ID, "<= LOCK_ID_WINDOW_SECS as u64", "< LOCK_ID_WINDOW_SECS as u64"),
+    "nft-joins-nothing": ("tokens/lock_nft.rs", "    join_collection(accounts)?;\n", ""),
+    "collection-fills-up": ("tokens/collection.rs", "        LOCK_COLLECTION_MAX_SIZE,\n    )?;", "        40,\n    )?;"),
+    "collection-of-any-mint": (MINT, "#[account(mut, seeds = [LOCK_COLLECTION_SEED], bump)]", "#[account(mut)]"),
 }
 
 

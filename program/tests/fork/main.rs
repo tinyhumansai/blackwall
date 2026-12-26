@@ -88,6 +88,11 @@ fn a_whole_life() {
 
     // The lock and its RAM go to another wallet, and the seller is out of it.
     let nft = nft_key(&seller.pk(), id);
+    // A member of the collection, which must not keep mainnet's Token-2022 from closing it.
+    let data = env.data(&nft);
+    let mint = StateWithExtensions::<MintState>::unpack(&data).unwrap();
+    let member = mint.get_extension::<TokenGroupMember>().unwrap();
+    assert_eq!((member.mint, member.group), (nft, collection_key()));
     env.send_nft(&seller, &buyer, &nft);
     fails(
         env.burn_against(&seller, &nft, ram, 0),

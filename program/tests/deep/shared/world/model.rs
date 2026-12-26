@@ -5,6 +5,8 @@ use staking::{
     TARGET_INTERVAL_SECS,
 };
 
+use std::collections::BTreeSet;
+
 use super::{
     super::price_rules::price,
     nfts::{Slots, NOT_YOURS, NO_FUNDS},
@@ -49,6 +51,12 @@ pub struct Model {
     pub ram: [u64; USERS],
     pub stakes: [[Option<Stake>; AGENTS]; USERS],
     pub locks: [Option<Locked>; LOCKS],
+    /// The id of each lock, or of the last one there, or of one that could be next.
+    pub ids: [u64; LOCKS],
+    /// All that ever opened a lock, with their minters.
+    pub used: BTreeSet<(usize, u64)>,
+    /// How many locks there ever were, all of them members of the collection.
+    pub opened: u64,
     pub slots: [Slots; LOCKS],
     /// Places with nothing but SOL that somebody sent there.
     pub junk: Vec<Place>,
@@ -108,17 +116,30 @@ impl Model {
         match op {
             Op::Mint {
                 u,
+                k,
                 id,
                 ram,
                 max_tiny,
             } => {
-                let n = u * IDS.len() + id;
+                let n = u * IDS.len() + k;
+                if id != self.ids[n] {
+                    // Another lock, at addresses where nothing is.
+                    assert!(self.locks[n].is_none());
+                    self.ids[n] = id;
+                    self.slots[n] = Slots::default();
+                    self.junk.retain(|place| !place.is_of(n));
+                }
                 // The associated token program refuses an account that is there.
                 if self.locks[n].is_some() || self.slots[n].0[u].is_some() {
                     return Err(ANY);
                 }
                 if self.paused {
                     return no(E::Paused);
+                }
+                let time = i128::from(id >> 32);
+                let window = i128::from(staking::LOCK_ID_WINDOW_SECS);
+                if (time - window..=time + window).all(|at| at != i128::from(self.now)) {
+                    return no(E::BadLockId);
                 }
                 if ram == 0 {
                     return no(E::ZeroAmount);
@@ -144,6 +165,9 @@ impl Model {
                     paid: tiny,
                     returned: 0,
                 });
+                // No id ever opens two locks.
+                assert!(self.used.insert((u, id)), "{id} was used before");
+                self.opened += 1;
                 self.slots[n].open(u, u);
                 self.slots[n].0[u].as_mut().unwrap().amount = 1;
                 for place in [Place::Lock(n), Place::Nft(n), Place::Slot(n, u)] {

@@ -13,12 +13,24 @@ pub enum Place {
     Slot(usize, usize),
 }
 
+impl Place {
+    /// Whether it is at an address that comes from this lock's id.
+    pub fn is_of(&self, n: usize) -> bool {
+        match *self {
+            Place::Position(..) => false,
+            Place::Lock(m) | Place::Nft(m) | Place::Slot(m, _) => m == n,
+        }
+    }
+}
+
 /// `u` and `by` are who signs, `n` is a lock and `slot` a token account of its NFT.
 #[derive(Clone, Copy, Debug)]
 pub enum Op {
+    /// `k` is which of their two locks, and `id` all of its id.
     Mint {
         u: usize,
-        id: usize,
+        k: usize,
+        id: u64,
         ram: u64,
         max_tiny: u64,
     },
@@ -198,8 +210,8 @@ impl World {
                 id,
                 ram,
                 max_tiny,
+                ..
             } => {
-                let id = IDS[id];
                 let accounts = env.mint_ram_accounts(user(u), id);
                 (instruction(accounts, ix::MintRam { id, ram, max_tiny }), u)
             }

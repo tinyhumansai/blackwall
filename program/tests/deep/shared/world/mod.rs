@@ -34,8 +34,8 @@ use read::Bytes;
 /// Users have numbers below this, and the deployer has this one.
 const USERS: usize = 3;
 const AGENTS: usize = 2;
-/// The ids each user can open a lock under.
-const IDS: [u64; 2] = [0, u64::MAX];
+/// The part of an id that isn't the time, of the two locks that each user can have.
+const IDS: [u32; 2] = [0, u32::MAX];
 /// Locks, and with them NFTs, by minter and then by id.
 const LOCKS: usize = USERS * IDS.len();
 /// Token accounts for one NFT: each user's associated one, and one with a key of its own.
@@ -49,20 +49,29 @@ const MAX_STEPS: usize = 64;
 /// around: "Burn ok", "Burn 6018".
 pub type Seen = BTreeMap<String, usize>;
 
+/// Accounts that fit together: what is real, and what stands in for it.
+type Fakes = Vec<(Pubkey, Pubkey)>;
+
 pub struct World {
     env: Env,
     users: Vec<User>,
     agents: [Pubkey; AGENTS],
-    /// The mint of each lock's NFT, whether there is one or not.
+    /// The mint of each lock's NFT, whether there is one or not. It comes from the id, so
+    /// every new lock has another one.
     nfts: [Pubkey; LOCKS],
     /// The keys of the `LOOSE` accounts.
     loose: Vec<Keypair>,
     model: Model,
     /// Accounts an attacker could pass instead of the right one.
     strange: Vec<Pubkey>,
-    /// Whole sets of them that fit together: what is real, and what stands in for it.
-    sets: Vec<Vec<(Pubkey, Pubkey)>>,
+    /// Whole sets of them.
+    sets: Vec<Fakes>,
     seen: Seen,
+}
+
+/// Any key will do, as long as every NFT has another one.
+fn loose_key(nft: &Pubkey) -> Keypair {
+    Keypair::new_from_array(nft.to_bytes())
 }
 
 impl World {
@@ -120,6 +129,12 @@ impl World {
             .map_or(&self.env.deployer, |user| &user.key)
     }
 
+    /// From here on, `n` is the lock with this id.
+    fn name_lock(&mut self, n: usize, id: u64) {
+        self.nfts[n] = nft_key(&self.users[n / IDS.len()].pk(), id);
+        self.loose[n] = loose_key(&self.nfts[n]);
+    }
+
     /// The token account in this slot of an NFT.
     fn nft_slot(&self, n: usize, slot: usize) -> Pubkey {
         match self.users.get(slot) {
@@ -136,6 +151,9 @@ impl World {
         let mut ixs = Vec::new();
         let mut signers: Vec<Keypair> = Vec::new();
         for &op in ops {
+            if let Op::Mint { u, k, id, .. } = op {
+                self.name_lock(u * IDS.len() + k, id);
+            }
             let (more, by) = self.instructions(op);
             ixs.extend(more);
             for key in by {
@@ -155,6 +173,13 @@ impl World {
             (Err(_), Err(ANY)) => "refused".into(),
             _ => panic!("{ops:?}: want {want:?}, got {got:?}"),
         };
+        // A mint that failed opened nothing.
+        for n in 0..LOCKS {
+            let id = self.model.ids[n];
+            if ops.iter().any(|op| matches!(op, Op::Mint { .. })) {
+                self.name_lock(n, id);
+            }
+        }
         let name = match ops {
             [op] => op.name(),
             _ => "Several".into(),
