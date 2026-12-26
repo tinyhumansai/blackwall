@@ -21,9 +21,10 @@ change its settings. That moves to a multisig before it opens. The design is spe
 | [`program/tests/`](program/tests/README.md) | Tests that run the built program |
 | [`docs/ram.md`](docs/ram.md) | The specification: rules, accounts, and what must always hold |
 | [`verify/`](verify/README.md) | Fuzzers, planted bugs and proofs. In progress |
+| `idl/staking.json` | The program's interface, for whoever calls it. CI checks that it is what the build gives |
 | `curve_vectors.json` | Prices that the program, the server and the site must all agree on |
 | `Anchor.toml`, `Cargo.toml` | The workspace. Anchor looks in `programs/` unless told, so `Anchor.toml` names `program` |
-| `target/` | Built files, not in git. `deploy/staking.so` is the program, `idl/staking.json` its interface |
+| `target/` | Built files, not in git. `deploy/staking.so` is the program |
 
 ## Build and test
 
@@ -32,6 +33,7 @@ You need Rust, the Solana toolchain and Anchor 1.2.2. Run these in this folder:
 ```sh
 anchor build --ignore-keys   # builds the program and its IDL
 cargo test                   # tests the program that was just built
+cp target/idl/staking.json idl/   # after a change to the interface
 ```
 
 The tests load the built file, so after changing the program, build before testing. They run

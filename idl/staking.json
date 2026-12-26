@@ -1,0 +1,2317 @@
+{
+  "address": "BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY",
+  "metadata": {
+    "name": "staking",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Blackwall staking program (draft, unaudited)",
+    "repository": "https://github.com/tinyhumansai/blackwall-contracts"
+  },
+  "docs": [
+    "The instructions, in the order the spec explains them: setting up, what the authority",
+    "can do, locking TINY for RAM, and staking it."
+  ],
+  "instructions": [
+    {
+      "name": "accept_authority",
+      "docs": [
+        "Takes over as the authority, signed by the wallet that was proposed."
+      ],
+      "discriminator": [
+        107,
+        86,
+        198,
+        91,
+        33,
+        12,
+        107,
+        160
+      ],
+      "accounts": [
+        {
+          "name": "new_authority",
+          "docs": [
+            "The wallet that was proposed. Signs, to show it can. The handler checks that it is",
+            "the right one."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings. Writable, because the authority in them changes."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "burn_ram",
+      "docs": [
+        "For whoever holds the lock's NFT: burns `ram` and starts the cooldown of its share of",
+        "the lock's TINY, at least `min_tiny`. Any RAM counts, up to what the lock minted.",
+        "Burning again adds to the pending TINY and restarts the clock for all of it, unless",
+        "it is ready: then `unlock` first.",
+        "",
+        "- `ram`: RAM to burn, in base units.",
+        "- `min_tiny`: the least TINY to accept for all of it, in base units."
+      ],
+      "discriminator": [
+        250,
+        238,
+        61,
+        9,
+        113,
+        16,
+        165,
+        63
+      ],
+      "accounts": [
+        {
+          "name": "holder",
+          "docs": [
+            "Who holds the lock's NFT, and whose RAM it is. Signs for the burn."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings, for the length of the wait."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "lock",
+          "docs": [
+            "The lock to free TINY in. Writable, because its amounts change. The seeds",
+            "name its NFT, so this and `nft_mint` always belong together."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  99,
+                  107
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "nft_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nft_mint",
+          "docs": [
+            "The mint of the lock's NFT, which `lock` is found from."
+          ]
+        },
+        {
+          "name": "holder_nft",
+          "docs": [
+            "The signer's token account with the NFT: any of theirs, associated or not. The",
+            "constraints pin the mint and the signer, and a token program that answers for both. The",
+            "handler checks that the NFT is in it."
+          ]
+        },
+        {
+          "name": "ram_mint",
+          "docs": [
+            "The mint of RAM. Writable, because its supply changes."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  109,
+                  45,
+                  49,
+                  68,
+                  75,
+                  109,
+                  50,
+                  57,
+                  71,
+                  49,
+                  49
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "holder_ram",
+          "docs": [
+            "The RAM to burn, in any token account of the holder's, wherever it came from. Writable,",
+            "because its balance changes. Staked RAM is in the vault, so it can't be burned."
+          ],
+          "writable": true
+        },
+        {
+          "name": "ram_token_program",
+          "docs": [
+            "Token-2022, which RAM and the NFT are under."
+          ],
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        }
+      ],
+      "args": [
+        {
+          "name": "ram",
+          "type": "u64"
+        },
+        {
+          "name": "min_tiny",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "initialize",
+      "docs": [
+        "Creates the config, both vaults and the RAM mint. Only the program's upgrade",
+        "authority can, and only once. The signer becomes the authority.",
+        "",
+        "- `cooldown_secs`: how long people wait to take tokens out, in seconds.",
+        "- `target`: the RAM supply the curve aims for, in base units."
+      ],
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "The upgrade authority, who becomes the program's authority. Signs, and pays the rent",
+            "of everything created here, so it is writable."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "docs": [
+            "Created here. `init` refuses one that exists, so settings and totals can't be reset."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "tiny_mint",
+          "docs": [
+            "The mint of TINY, kept in `config` for good. The handler checks that it is safe. The",
+            "constraint makes `tiny_token_program` the one that owns it."
+          ]
+        },
+        {
+          "name": "vault",
+          "docs": [
+            "Created here: the config's token account for all TINY, what is locked and what",
+            "is cooling down."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "ram_mint",
+          "docs": [
+            "Created here: the mint of RAM. Only the config can mint it. It has no freeze",
+            "authority, and its one extension is a pointer to metadata in the mint itself, which",
+            "the handler fills in."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  109,
+                  45,
+                  49,
+                  68,
+                  75,
+                  109,
+                  50,
+                  57,
+                  71,
+                  49,
+                  49
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "ram_vault",
+          "docs": [
+            "Created here: the config's token account for all staked RAM."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  109,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program",
+          "docs": [
+            "This program. The constraint finds its real program data account, so that nobody can",
+            "pass one from a program of their own."
+          ],
+          "address": "BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY"
+        },
+        {
+          "name": "program_data",
+          "docs": [
+            "Where the loader keeps this program's upgrade authority. The constraint is what keeps",
+            "everyone else from initializing first. A program that can't be upgraded any more has",
+            "none, and can't be initialized."
+          ]
+        },
+        {
+          "name": "tiny_token_program",
+          "docs": [
+            "The token program of TINY: the original one or Token-2022."
+          ]
+        },
+        {
+          "name": "ram_token_program",
+          "docs": [
+            "Token-2022, which RAM is always under."
+          ],
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "docs": [
+            "Creates the accounts, and moves the rent for the metadata."
+          ],
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "cooldown_secs",
+          "type": "i64"
+        },
+        {
+          "name": "target",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "mint_ram",
+      "docs": [
+        "Locks TINY at the curve's price, at most `max_tiny`, and mints `ram` and the NFT that",
+        "holds the lock.",
+        "",
+        "- `id`: any number the owner has no lock under.",
+        "- `ram`: RAM to mint, in base units.",
+        "- `max_tiny`: the most TINY to lock for all of it, in base units."
+      ],
+      "discriminator": [
+        246,
+        228,
+        27,
+        219,
+        218,
+        146,
+        202,
+        117
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "docs": [
+            "Who pays the TINY, and gets the RAM and the NFT. Signs for the payment, and pays the",
+            "rent of what is created here, so it is writable."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings, which also sign for the RAM mint. `has_one` pins `tiny_mint`,",
+            "so that nobody pays with a token of their own."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "nft_mint",
+          "docs": [
+            "Created here: the mint of the lock's NFT, one for each owner and id. `init` refuses one",
+            "that exists, so no mint ever adds to an open lock or replaces it. It has no freeze",
+            "authority, and two extensions: a pointer to metadata in the mint itself, which nobody",
+            "can move, and the right of the config to close it, which only `unlock` uses."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  99,
+                  107,
+                  95,
+                  110,
+                  102,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lock",
+          "docs": [
+            "Created here: the lock, found from its NFT."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  99,
+                  107
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "nft_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_nft",
+          "docs": [
+            "Created here: the owner's associated token account, where the NFT goes. An old one is",
+            "refused, since someone may still be allowed to spend from it."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "ram_token_program"
+              },
+              {
+                "kind": "account",
+                "path": "nft_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "tiny_mint",
+          "docs": [
+            "The mint of TINY. The constraint makes `tiny_token_program` the one that owns it."
+          ],
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "vault",
+          "docs": [
+            "The TINY vault, where the payment goes. Writable, because its balance changes."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_tiny",
+          "docs": [
+            "The owner's TINY, which pays. Any token account of theirs, writable because its",
+            "balance changes."
+          ],
+          "writable": true
+        },
+        {
+          "name": "ram_mint",
+          "docs": [
+            "The mint of RAM. Writable, because its supply changes. That supply sets the price."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  109,
+                  45,
+                  49,
+                  68,
+                  75,
+                  109,
+                  50,
+                  57,
+                  71,
+                  49,
+                  49
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_ram",
+          "docs": [
+            "Where the RAM goes. Any token account of the owner's, writable because its balance",
+            "changes."
+          ],
+          "writable": true
+        },
+        {
+          "name": "tiny_token_program",
+          "docs": [
+            "The token program of TINY: the original one or Token-2022."
+          ]
+        },
+        {
+          "name": "ram_token_program",
+          "docs": [
+            "Token-2022, which RAM and the NFT are under."
+          ],
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "associated_token_program",
+          "docs": [
+            "Creates `owner_nft`."
+          ],
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "docs": [
+            "Creates the accounts, and moves the rent for the metadata."
+          ],
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "name": "ram",
+          "type": "u64"
+        },
+        {
+          "name": "max_tiny",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "propose_authority",
+      "docs": [
+        "Names who can take over as the authority. Nothing changes until they accept.",
+        "",
+        "- `new_authority`: their wallet. It replaces whoever was named before."
+      ],
+      "discriminator": [
+        20,
+        148,
+        236,
+        198,
+        76,
+        119,
+        99,
+        142
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "The authority in `config`. Signs, and that is all."
+          ],
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings. Writable, because they change. `has_one` is what keeps",
+            "everyone else out: the signer must be the authority stored here."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "new_authority",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_cooldown",
+      "docs": [
+        "Sets how long people wait. Applies to later unstakes and burns only.",
+        "",
+        "- `cooldown_secs`: the new wait, in seconds, from 25 hours to 14 days."
+      ],
+      "discriminator": [
+        57,
+        78,
+        91,
+        178,
+        112,
+        152,
+        211,
+        87
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "The authority in `config`. Signs, and that is all."
+          ],
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings. Writable, because they change. `has_one` is what keeps",
+            "everyone else out: the signer must be the authority stored here."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "cooldown_secs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "set_paused",
+      "docs": [
+        "Pausing stops new mints and stakes. Nothing that lets people out checks it.",
+        "",
+        "- `paused`: true to pause, false to go on."
+      ],
+      "discriminator": [
+        91,
+        60,
+        125,
+        192,
+        176,
+        225,
+        166,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "The authority in `config`. Signs, and that is all."
+          ],
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings. Writable, because they change. `has_one` is what keeps",
+            "everyone else out: the signer must be the authority stored here."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_ram_uri",
+      "docs": [
+        "Changes the link in the RAM mint's metadata, where wallets and indexers find its",
+        "description and picture. The name and symbol stay as they are.",
+        "",
+        "- `uri`: the new link, on our own site and at most 100 bytes."
+      ],
+      "discriminator": [
+        40,
+        142,
+        193,
+        125,
+        126,
+        4,
+        29,
+        111
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "The authority in `config`. Signs, and pays the rent if the mint grows, so it is",
+            "writable."
+          ],
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings. It doesn't change, but signs for the metadata. `has_one` keeps",
+            "everyone but the authority out."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "ram_mint",
+          "docs": [
+            "The mint of RAM. Writable, because the metadata is in it. The config could sign for",
+            "the NFT of any lock too, and the seeds are what keeps those out."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  109,
+                  45,
+                  49,
+                  68,
+                  75,
+                  109,
+                  50,
+                  57,
+                  71,
+                  49,
+                  49
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "ram_token_program",
+          "docs": [
+            "Token-2022, which RAM is always under."
+          ],
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "docs": [
+            "Moves the rent."
+          ],
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "uri",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "set_target",
+      "docs": [
+        "Moves the target of the curve, by at most a tenth and at most once in 24 hours. The",
+        "price moves by much more than the target does. No lock changes.",
+        "",
+        "- `target`: the RAM supply the curve aims for, in base units."
+      ],
+      "discriminator": [
+        101,
+        85,
+        208,
+        178,
+        47,
+        192,
+        36,
+        73
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "The authority in `config`. Signs, and that is all."
+          ],
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings. Writable, because the target is one. The first `has_one` keeps",
+            "everyone but the authority out, the second pins `tiny_mint`."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "tiny_mint",
+          "docs": [
+            "The mint of TINY, whose supply limits the target."
+          ],
+          "relations": [
+            "config"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "target",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "stake",
+      "docs": [
+        "Moves RAM into the vault, where it counts for `agent`.",
+        "",
+        "- `amount`: RAM to stake, in base units. The position must then hold at least",
+        "0.01 RAM."
+      ],
+      "discriminator": [
+        206,
+        176,
+        202,
+        18,
+        200,
+        209,
+        179,
+        108
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "docs": [
+            "Whose RAM it is and stays. Signs for the transfer, and pays the rent of a new position,",
+            "so it is writable."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "agent",
+          "docs": [
+            "The wallet that gets the inference. It doesn't sign, so that anyone can stake for any",
+            "agent.",
+            ""
+          ]
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings and totals. Writable, because `total_staked` changes."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "docs": [
+            "The owner's position for this agent, created if there is none open. Both addresses are",
+            "in the seeds, so nobody can add to another's position or stake for the wrong agent.",
+            "",
+            "`init_if_needed` is safe here: an open one is added to, never reset, and a closed one",
+            "is empty when it is created again."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  107,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "agent"
+              }
+            ]
+          }
+        },
+        {
+          "name": "ram_mint",
+          "docs": [
+            "The mint of RAM, which the transfer names."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  109,
+                  45,
+                  49,
+                  68,
+                  75,
+                  109,
+                  50,
+                  57,
+                  71,
+                  49,
+                  49
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "ram_vault",
+          "docs": [
+            "The RAM vault, where the stake goes. Writable, because its balance changes."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  109,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_ram",
+          "docs": [
+            "The RAM to stake, in any token account of the owner's. Writable, because its balance",
+            "changes."
+          ],
+          "writable": true
+        },
+        {
+          "name": "ram_token_program",
+          "docs": [
+            "Token-2022, which moves the RAM."
+          ],
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "docs": [
+            "Creates the position."
+          ],
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "unlock",
+      "docs": [
+        "Pays whoever holds the lock's NFT the pending TINY after the cooldown. If that was the",
+        "last of the lock, it closes, and so does everything of its NFT."
+      ],
+      "discriminator": [
+        101,
+        155,
+        40,
+        21,
+        158,
+        189,
+        56,
+        203
+      ],
+      "accounts": [
+        {
+          "name": "holder",
+          "docs": [
+            "Who holds the lock's NFT, and gets the TINY. Signs, so that nobody else chooses when",
+            "and where it goes. Writable, because it gets the rent of what closes."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "docs": [
+            "Signs for the vault. `has_one` pins `tiny_mint`."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "lock",
+          "docs": [
+            "The lock to take TINY out of. Writable, because it is emptied and maybe closed. The",
+            "seeds name its NFT, so this and `nft_mint` always belong together."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  99,
+                  107
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "nft_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nft_mint",
+          "docs": [
+            "The mint of the lock's NFT, which `lock` is found from. Writable, because the last",
+            "`unlock` closes it."
+          ],
+          "writable": true
+        },
+        {
+          "name": "holder_nft",
+          "docs": [
+            "The signer's token account with the NFT: any of theirs, associated or not. The",
+            "constraints pin the mint and the signer, and a token program that answers for both. The",
+            "handler checks that the NFT is in it. Writable, because the last `unlock` empties and",
+            "closes it."
+          ],
+          "writable": true
+        },
+        {
+          "name": "tiny_mint",
+          "docs": [
+            "The mint of TINY. The constraint makes `tiny_token_program` the one that owns it."
+          ],
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "vault",
+          "docs": [
+            "The TINY vault, which pays. Writable, because its balance changes."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "holder_tiny",
+          "docs": [
+            "Where the TINY goes. Any token account of the holder's, so one that can't be paid into",
+            "never traps it. Writable, because its balance changes."
+          ],
+          "writable": true
+        },
+        {
+          "name": "tiny_token_program",
+          "docs": [
+            "The token program of TINY: the original one or Token-2022."
+          ]
+        },
+        {
+          "name": "ram_token_program",
+          "docs": [
+            "Token-2022, which the NFT is under."
+          ],
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "unstake",
+      "docs": [
+        "Stops `amount` counting at once and starts its cooldown. Unstaking again",
+        "adds to the pending amount and restarts the clock for all of it, unless it is",
+        "ready: then `withdraw` first.",
+        "",
+        "- `amount`: RAM to unstake, in base units. It must leave at least 0.01 RAM, or",
+        "nothing."
+      ],
+      "discriminator": [
+        90,
+        95,
+        107,
+        42,
+        205,
+        124,
+        50,
+        225
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "docs": [
+            "Whose position it is. Signs. The agent can't unstake."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings and totals. Writable, because `total_staked` changes."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "docs": [
+            "The owner's position. Writable, because its amounts change. The signer's address is in",
+            "the seeds, so nobody can pass another's. The agent comes from",
+            "the position itself, which only `stake` creates, so it isn't an account here."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  107,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "position.agent",
+                "account": "Position"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "withdraw",
+      "docs": [
+        "Returns the pending RAM after the cooldown, and closes the position if that",
+        "was the last of it."
+      ],
+      "discriminator": [
+        183,
+        18,
+        70,
+        156,
+        148,
+        109,
+        161,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "docs": [
+            "Whose RAM it is. Signs, so that nobody else chooses when and where it goes. Writable,",
+            "because it gets the rent of a position that closes."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "docs": [
+            "Signs for the vault. Not writable: `unstake` already took the RAM out of",
+            "`total_staked`."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "docs": [
+            "The owner's position. Writable, because it is emptied and maybe closed. The signer's",
+            "address is in the seeds, so nobody can pass another's."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  107,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "position.agent",
+                "account": "Position"
+              }
+            ]
+          }
+        },
+        {
+          "name": "ram_mint",
+          "docs": [
+            "The mint of RAM, which the transfer names."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  109,
+                  45,
+                  49,
+                  68,
+                  75,
+                  109,
+                  50,
+                  57,
+                  71,
+                  49,
+                  49
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "ram_vault",
+          "docs": [
+            "The RAM vault, which pays. Writable, because its balance changes."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  109,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_ram",
+          "docs": [
+            "Where the RAM goes. Any token account of the owner's, so one that can't be paid into",
+            "never traps it. Writable, because its balance changes."
+          ],
+          "writable": true
+        },
+        {
+          "name": "ram_token_program",
+          "docs": [
+            "Token-2022, which moves the RAM."
+          ],
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    },
+    {
+      "name": "Lock",
+      "discriminator": [
+        8,
+        255,
+        36,
+        202,
+        210,
+        22,
+        57,
+        137
+      ]
+    },
+    {
+      "name": "Position",
+      "discriminator": [
+        170,
+        188,
+        143,
+        228,
+        122,
+        64,
+        247,
+        208
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "RamBurned",
+      "discriminator": [
+        75,
+        90,
+        21,
+        78,
+        221,
+        51,
+        0,
+        46
+      ]
+    },
+    {
+      "name": "RamMinted",
+      "discriminator": [
+        157,
+        58,
+        144,
+        122,
+        32,
+        152,
+        103,
+        85
+      ]
+    },
+    {
+      "name": "Staked",
+      "discriminator": [
+        11,
+        146,
+        45,
+        205,
+        230,
+        58,
+        213,
+        240
+      ]
+    },
+    {
+      "name": "TargetSet",
+      "discriminator": [
+        225,
+        163,
+        44,
+        82,
+        52,
+        244,
+        44,
+        101
+      ]
+    },
+    {
+      "name": "Unlocked",
+      "discriminator": [
+        219,
+        104,
+        74,
+        123,
+        174,
+        92,
+        182,
+        120
+      ]
+    },
+    {
+      "name": "Unstaked",
+      "discriminator": [
+        27,
+        179,
+        156,
+        215,
+        47,
+        71,
+        195,
+        7
+      ]
+    },
+    {
+      "name": "Withdrawn",
+      "discriminator": [
+        20,
+        89,
+        223,
+        198,
+        194,
+        124,
+        219,
+        13
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "NotDeployer",
+      "msg": "Only the program's upgrade authority can initialize it"
+    },
+    {
+      "code": 6001,
+      "name": "NotPendingAuthority",
+      "msg": "Signer is not the pending authority"
+    },
+    {
+      "code": 6002,
+      "name": "BadCooldown",
+      "msg": "Cooldown must be between 25 hours and 14 days"
+    },
+    {
+      "code": 6003,
+      "name": "UnsupportedMint",
+      "msg": "TINY must have 6 decimals and no mint authority, and must not freeze, move, tax or block the vault"
+    },
+    {
+      "code": 6004,
+      "name": "Paused",
+      "msg": "Minting and staking are paused"
+    },
+    {
+      "code": 6005,
+      "name": "ZeroAmount",
+      "msg": "Amount must be greater than zero"
+    },
+    {
+      "code": 6006,
+      "name": "InsufficientStake",
+      "msg": "Not enough staked RAM"
+    },
+    {
+      "code": 6007,
+      "name": "CoolingDown",
+      "msg": "The cooldown has not passed"
+    },
+    {
+      "code": 6008,
+      "name": "Overflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6009,
+      "name": "PastCurve",
+      "msg": "Supply would pass 150% of the target"
+    },
+    {
+      "code": 6010,
+      "name": "PriceMoved",
+      "msg": "Minting costs more TINY than the limit given"
+    },
+    {
+      "code": 6011,
+      "name": "MoreThanMinted",
+      "msg": "More RAM than was minted against this lock"
+    },
+    {
+      "code": 6012,
+      "name": "TargetTooLow",
+      "msg": "The target must be at least 1 RAM"
+    },
+    {
+      "code": 6013,
+      "name": "TargetTooHigh",
+      "msg": "Reaching the target would lock more than half of all TINY"
+    },
+    {
+      "code": 6014,
+      "name": "TargetStep",
+      "msg": "The target can move by at most 10% at a time"
+    },
+    {
+      "code": 6015,
+      "name": "TargetTooSoon",
+      "msg": "The target can move once in 24 hours"
+    },
+    {
+      "code": 6016,
+      "name": "ClaimFirst",
+      "msg": "Take out what has finished cooling down first"
+    },
+    {
+      "code": 6017,
+      "name": "StakeTooSmall",
+      "msg": "A position must hold at least 0.01 RAM"
+    },
+    {
+      "code": 6018,
+      "name": "FreesLess",
+      "msg": "Burning frees less TINY than the limit given"
+    },
+    {
+      "code": 6019,
+      "name": "NotHolder",
+      "msg": "This account does not hold the lock's NFT"
+    },
+    {
+      "code": 6020,
+      "name": "Listed",
+      "msg": "The lock's NFT is listed or delegated: revoke that first"
+    },
+    {
+      "code": 6021,
+      "name": "BadUriStart",
+      "msg": "The link must start with https://blackwall.fund/"
+    },
+    {
+      "code": 6022,
+      "name": "UriTooLong",
+      "msg": "The link must be at most 100 bytes"
+    }
+  ],
+  "types": [
+    {
+      "name": "Config",
+      "docs": [
+        "Settings and the staked total, at `[b\"config\"]`. This address is also the authority of",
+        "both vaults and of the RAM mint, and only this program can sign for it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "docs": [
+              "Who can change the settings below. They can touch nobody's tokens."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "pending_authority",
+            "docs": [
+              "Who can take over as `authority` by accepting, if anyone."
+            ],
+            "type": {
+              "option": "pubkey"
+            }
+          },
+          {
+            "name": "tiny_mint",
+            "docs": [
+              "The mint of TINY. Never changes."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "cooldown_secs",
+            "docs": [
+              "How long a burn or an unstake waits, in seconds. A new value applies to later ones."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "total_staked",
+            "docs": [
+              "RAM staked and counting in all positions, without what is cooling down."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "target",
+            "docs": [
+              "The RAM supply the curve aims for, in base units. The price follows from it and from",
+              "how much RAM there is."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "target_set_at",
+            "docs": [
+              "When the target last moved or a pause last ended, in Unix seconds. The next move has",
+              "to wait `TARGET_INTERVAL_SECS` from then."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "paused",
+            "docs": [
+              "True while `mint_ram` and `stake` are refused."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "docs": [
+              "Bump of this account's address, kept so that nobody has to search for it again."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "ram_bump",
+            "docs": [
+              "Bump of the RAM mint's address."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Lock",
+      "docs": [
+        "TINY locked by one mint, at `[b\"lock\", nft]`. Whoever holds the NFT controls it, so no",
+        "field says who that is."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "nft",
+            "docs": [
+              "The mint of the lock's NFT."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "minter",
+            "docs": [
+              "Who minted. Only for the record: it gives them no power."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "docs": [
+              "Tells this minter's locks apart. They chose it."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "locked",
+            "docs": [
+              "TINY locked for `minted`, in base units, without `pending`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "minted",
+            "docs": [
+              "RAM minted and not yet burned here, in base units."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "pending",
+            "docs": [
+              "TINY freed and cooling down, in base units."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "unlock_at",
+            "docs": [
+              "When all of `pending` can be unlocked, in Unix seconds. Means nothing while",
+              "`pending` is 0."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "docs": [
+              "Bump of this account's address."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Position",
+      "docs": [
+        "RAM staked, at `[b\"stake\", owner, agent]`. `agent` comes first so the server can filter",
+        "on it at offset 8."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "agent",
+            "docs": [
+              "Who gets the inference. Any address, and has no say over the RAM."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "docs": [
+              "Who staked, and the only one who can take it out."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "staked",
+            "docs": [
+              "RAM that counts for `agent`, in base units."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "pending",
+            "docs": [
+              "RAM cooling down, in base units. It no longer counts."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "unlock_at",
+            "docs": [
+              "When all of `pending` can be withdrawn, in Unix seconds. Means nothing while",
+              "`pending` is 0."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "docs": [
+              "Bump of this account's address."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RamBurned",
+      "docs": [
+        "`burn_ram` burned RAM and freed its share of a lock."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "holder",
+            "docs": [
+              "Who burned the RAM, and holds the NFT now."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "nft",
+            "docs": [
+              "The mint of the lock's NFT."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "ram",
+            "docs": [
+              "RAM burned."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "tiny",
+            "docs": [
+              "TINY freed by this burn, which `unlock` pays out from `unlock_at`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "unlock_at",
+            "docs": [
+              "When all the TINY cooling down in this lock can be taken out, this burn's and any",
+              "earlier. Unix time in seconds."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RamMinted",
+      "docs": [
+        "`mint_ram` locked TINY and minted RAM."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "minter",
+            "docs": [
+              "Who paid, and got the RAM and the NFT."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "nft",
+            "docs": [
+              "The mint of the lock's NFT, which names the lock from now on."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "docs": [
+              "The number the minter chose for it."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "ram",
+            "docs": [
+              "RAM minted."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "tiny",
+            "docs": [
+              "TINY locked."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Staked",
+      "docs": [
+        "`stake` moved RAM into the vault."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "docs": [
+              "Who staked, and can take it out again."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "agent",
+            "docs": [
+              "Who gets the inference for it."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "RAM added."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "staked_after",
+            "docs": [
+              "RAM now staked in this position, without what is cooling down."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TargetSet",
+      "docs": [
+        "`set_target` moved the target."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "old_target",
+            "docs": [
+              "The target before, in RAM."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "target",
+            "docs": [
+              "The target now, in RAM."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Unlocked",
+      "docs": [
+        "`unlock` paid out TINY that had cooled down."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "holder",
+            "docs": [
+              "Who held the NFT, and got the TINY."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "nft",
+            "docs": [
+              "The mint of the lock's NFT. It is gone if this was the last of the lock."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "tiny",
+            "docs": [
+              "TINY paid out."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Unstaked",
+      "docs": [
+        "`unstake` stopped RAM from counting and started its wait."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "docs": [
+              "Whose RAM it is."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "agent",
+            "docs": [
+              "Who it counted for."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "RAM that stopped counting."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "unlock_at",
+            "docs": [
+              "When all the RAM cooling down in this position can be taken out, this and any",
+              "earlier. Unix time in seconds."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Withdrawn",
+      "docs": [
+        "`withdraw` returned RAM to its owner."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "docs": [
+              "Who got the RAM."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "agent",
+            "docs": [
+              "Who it counted for before it was unstaked."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "RAM returned."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ]
+}
