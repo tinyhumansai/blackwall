@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euxo pipefail
-. "$HOME/work/blackwall-verify/env.sh"
+. "$(dirname "$(realpath "$0")")/env.sh"
 mkdir -p "$BW/tools/bin" "$BW/tools/dl" "$CERTORA"
 cd "$BW/tools/dl"
 latest() { python3 - "$1" "$2" <<'P'

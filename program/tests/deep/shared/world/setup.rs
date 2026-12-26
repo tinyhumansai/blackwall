@@ -61,6 +61,7 @@ impl World {
             paused: false,
             authority: USERS,
             pending_authority: None,
+            ram_uri: staking::RAM_URI.into(),
             tiny_supply: TINY_SUPPLY + USERS as u64 * funds,
             ram_supply: 0,
             total_staked: 0,
@@ -210,6 +211,8 @@ fn strange_accounts(
         }
         sets.push(set);
     }
+    // An NFT as if it were RAM: the config could sign for its metadata too.
+    sets.extend(nfts.iter().map(|nft| vec![(ram_key(), *nft)]));
     strange.extend(sets.iter().take(2).flatten().map(|(_, fake)| *fake));
     (strange, sets)
 }
