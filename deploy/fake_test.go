@@ -32,6 +32,8 @@ type fakeChain struct {
 	genesis solana.Hash
 	address string
 	height  uint64
+	// others does the instructions of any other program.
+	others func(program solana.PublicKey, accounts solana.AccountMetaSlice, data []byte)
 }
 
 type fakeAccount struct {
@@ -182,7 +184,11 @@ func (f *fakeChain) run(program solana.PublicKey, a solana.AccountMetaSlice, dat
 			f.account(a[0].PublicKey).data = make([]byte, number(seed))
 			f.account(a[0].PublicKey).owner = solana.PublicKeyFromBytes(data[seed+8 : seed+40])
 		}
-	case program == loader:
+	case program != loader:
+		if f.others != nil {
+			f.others(program, a, data)
+		}
+	default:
 		switch binary.LittleEndian.Uint32(data) {
 		case 0: // InitializeBuffer
 			b := f.account(a[0].PublicKey)
