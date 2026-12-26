@@ -14,6 +14,7 @@ impl Env {
             vault: vault_key(),
             ram_mint: ram_key(),
             ram_vault: ram_vault_key(),
+            lock_collection: collection_key(),
             program: staking::ID,
             program_data: program_data_key(),
             tiny_token_program: self.kind.program(),

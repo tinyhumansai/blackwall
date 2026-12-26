@@ -10,7 +10,7 @@ impl World {
             for a in 0..AGENTS {
                 self.withdraw(u, a);
             }
-            for l in 0..IDS.len() {
+            for l in 0..LOCKS {
                 self.unlock(self.holders[u][l], (u, l));
             }
         }
@@ -19,7 +19,7 @@ impl World {
 
     /// Burns the RAM `u` holds against the locks they hold, then passes the rest on.
     pub(super) fn settle(&mut self, u: usize, next: Option<usize>) {
-        for (minter, l) in (0..USERS).flat_map(|m| (0..IDS.len()).map(move |l| (m, l))) {
+        for (minter, l) in (0..USERS).flat_map(|m| (0..LOCKS).map(move |l| (m, l))) {
             if self.holders[minter][l] != u {
                 continue;
             }

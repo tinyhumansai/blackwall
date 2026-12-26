@@ -8,27 +8,26 @@ use super::*;
 impl World {
     /// The mint of the NFT of a lock, named by who minted it and which of theirs it is.
     pub(super) fn nft(&self, (u, l): (usize, usize)) -> Pubkey {
-        nft_key(&self.users[u].pk(), IDS[l])
+        nft_key(&self.users[u].pk(), self.ids[u][l])
     }
 
     /// User `u` mints `ram` in their lock `l`.
     pub(super) fn mint(&mut self, u: usize, l: usize, ram: u64) -> bool {
         let config = self.env.config();
         let supply = self.env.ram_supply();
-        let nft = self.nft((u, l));
-        let leftover = !self.env.is_gone(&nft_account(&self.users[u].pk(), &nft));
         let user = &self.users[u];
         let before = self.env.balance(&user.tiny);
-        let outcome = self.env.mint_ram(user, IDS[l], ram, FUNDS);
         if self.locks[u][l].is_some() {
+            let outcome = self.env.mint_ram(user, self.ids[u][l], ram, FUNDS);
             // The system program's "account already in use".
             return expect(outcome, Err(0));
         }
-        if leftover {
-            // They sold the last lock there. Their old account is in the way until it closes.
-            self.env.close_nft_account(user, &nft);
-            return expect(outcome, Err(NO_CODE));
-        }
+        self.try_the_old_id(u, l, config.paused);
+        // Rule 8: no id twice, not even in the same second.
+        self.minted += 1;
+        self.ids[u][l] = id_at(self.env.now(), self.minted);
+        let user = &self.users[u];
+        let outcome = self.env.mint_ram(user, self.ids[u][l], ram, FUNDS);
         let want = if config.paused {
             refuse(StakingError::Paused)
         } else if 2 * (supply + ram) > 3 * config.target {
@@ -57,6 +56,24 @@ impl World {
         self.holders[u][l] = u;
         self.tiny[u] -= paid;
         true
+    }
+
+    /// The id of a lock that closed opens no other one.
+    fn try_the_old_id(&mut self, u: usize, l: usize, paused: bool) {
+        let id = self.ids[u][l];
+        if id == 0 || self.env.now() < (id >> 32) as i64 + MIN_COOLDOWN_SECS {
+            return; // There was none, or a mint that was refused left it unused.
+        }
+        let account = nft_account(&self.users[u].pk(), &self.nft((u, l)));
+        let want = if !self.env.is_gone(&account) {
+            // They sold that lock, and still have the account it was in.
+            Err(NO_CODE)
+        } else if paused {
+            refuse(StakingError::Paused)
+        } else {
+            refuse(StakingError::BadLockId)
+        };
+        expect(self.env.mint_ram(&self.users[u], id, RAM, FUNDS), want);
     }
 
     /// Whether `by` gets as far as the lock itself. Whoever isn't the holder is refused, for

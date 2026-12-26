@@ -49,7 +49,10 @@ pub use anchor_spl::{
     token_2022::spl_token_2022::{
         self,
         extension::{
-            cpi_guard, default_account_state, memo_transfer,
+            cpi_guard, default_account_state,
+            group_member_pointer::{self, GroupMemberPointer},
+            group_pointer::{self, GroupPointer},
+            memo_transfer,
             metadata_pointer::{self, MetadataPointer},
             mint_close_authority::MintCloseAuthority,
             transfer_fee, transfer_hook, BaseStateWithExtensions, ExtensionType,
@@ -60,14 +63,18 @@ pub use anchor_spl::{
     },
 };
 use litesvm::LiteSVM;
-use solana_account::Account;
 use solana_clock::Clock;
 use solana_message::Message;
 use solana_transaction::Transaction;
 
 pub use litesvm::types::TransactionMetadata;
+pub use solana_account::Account;
 pub use solana_keypair::Keypair;
 pub use solana_signer::Signer;
+pub use spl_token_group_interface::{
+    self,
+    state::{TokenGroup, TokenGroupMember},
+};
 pub use staking::{curve, Config, Lock, Position, StakingError};
 
 /// Anchor's address type, which the prelude of the other crates would hide.

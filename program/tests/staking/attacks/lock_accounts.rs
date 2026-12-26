@@ -16,6 +16,7 @@ fn initialize_pins_the_token_programs() {
             tiny_token_program = other_program(kind) => NO_CODE,
             ram_token_program = Kind::Legacy.program() => PROGRAM_ID,
             ram_mint = env.mint => SEEDS,
+            lock_collection = ram_key() => SEEDS,
             program_data = config_key() => NOT_INITIALIZED,
         );
     }
@@ -32,23 +33,28 @@ fn mint_ram_rejects_substituted_accounts() {
             fake_tokens,
             agent,
         } = scene(kind);
+        let id = id_at(env.now(), 1);
         substitute!(
             env,
             &thief.key,
-            env.mint_ram_accounts(&thief, 1),
-            args::MintRam { id: 1, ram: RAM, max_tiny: FUNDS },
+            env.mint_ram_accounts(&thief, id),
+            args::MintRam { id, ram: RAM, max_tiny: FUNDS },
             config = position_key(&thief.pk(), &agent) => DISCRIMINATOR,
             nft_mint = nft_key(&victim.pk(), 0) => SEEDS,
-            nft_mint = nft_key(&victim.pk(), 1) => SEEDS,
+            nft_mint = nft_key(&victim.pk(), id) => SEEDS,
             // Their own, but not the one the id names.
             nft_mint = nft_key(&thief.pk(), 0) => SEEDS,
-            nft_mint = nft_key(&thief.pk(), 2) => SEEDS,
+            nft_mint = nft_key(&thief.pk(), id + 1) => SEEDS,
             nft_mint = fake_mint => SEEDS,
             lock = lock_key(&victim.pk(), 0) => SEEDS,
             lock = lock_key(&thief.pk(), 0) => SEEDS,
-            lock = lock_key(&thief.pk(), 2) => SEEDS,
+            lock = lock_key(&thief.pk(), id + 1) => SEEDS,
             owner_nft = nft_account(&thief.pk(), &nft_key(&thief.pk(), 0)) => NO_CODE,
-            owner_nft = nft_account(&victim.pk(), &nft_key(&thief.pk(), 1)) => NO_CODE,
+            // A group of their own, and a member of the right one.
+            lock_collection = fake_mint => SEEDS,
+            lock_collection = nft_key(&victim.pk(), 0) => SEEDS,
+            lock_collection = ram_key() => DUPLICATE,
+            owner_nft = nft_account(&victim.pk(), &nft_key(&thief.pk(), id)) => NO_CODE,
             lock = position_key(&thief.pk(), &agent) => SEEDS,
             tiny_mint = fake_mint => HAS_ONE,
             vault = victim.tiny => SEEDS,

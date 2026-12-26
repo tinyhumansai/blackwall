@@ -88,4 +88,8 @@ pub enum StakingError {
     /// `set_ram_uri`: a link longer than `MAX_RAM_URI_LEN`.
     #[msg("The link must be at most 100 bytes")]
     UriTooLong,
+    /// `mint_ram`: the time in the id is more than `LOCK_ID_WINDOW_SECS` from now. So the id of
+    /// a lock that has closed never works again.
+    #[msg("The first 32 bits of the id must be the time now, in Unix seconds")]
+    BadLockId,
 }

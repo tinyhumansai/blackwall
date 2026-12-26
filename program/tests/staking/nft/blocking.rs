@@ -35,10 +35,10 @@ fn nobody_can_open_the_minters_account_before_the_mint() {
     env.mint_ram(&user, 0, RAM, FUNDS).unwrap();
 }
 
-/// Once a lock is sold, anyone can put back the account that the minter closed. That blocks
-/// this id after the lock closes, and nothing else, until the minter closes it again.
+/// Once a lock is sold, anyone can put back the account that the minter closed. It is for an
+/// id that is never used again, so it is in nobody's way.
 #[test]
-fn an_account_opened_for_the_minter_only_blocks_the_old_id() {
+fn an_account_opened_for_the_minter_blocks_nothing() {
     let (mut env, seller, buyer, nft) = sale(Kind::Legacy);
     env.send_nft(&seller, &buyer, &nft);
     env.send_ram(&seller, &buyer, 10 * RAM);
@@ -48,8 +48,6 @@ fn an_account_opened_for_the_minter_only_blocks_the_old_id() {
     env.wait(COOLDOWN);
     env.unlock_with(&buyer, &nft).unwrap();
 
-    assert!(env.mint_ram(&seller, 0, RAM, FUNDS).is_err());
-    env.mint_ram(&seller, 1, RAM, FUNDS).unwrap();
-    env.close_nft_account(&seller, &nft);
-    env.mint_ram(&seller, 0, RAM, FUNDS).unwrap();
+    env.mint_ram(&seller, id_at(env.now(), 0), RAM, FUNDS)
+        .unwrap();
 }

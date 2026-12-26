@@ -4469,6 +4469,7 @@ dependencies = [
  "solana-security-txt",
  "solana-signer",
  "solana-transaction",
+ "spl-token-group-interface",
 ]
 
 [[package]]

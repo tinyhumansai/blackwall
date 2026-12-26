@@ -7,8 +7,8 @@
 | `instructions/admin/` | What the authority can do: cooldown, pause, target, the RAM mint's link, handing over |
 | `state/` | The accounts `Config`, `Position` and `Lock`, and their accounting |
 | `curve.rs` | What a mint costs. Its tests are in `curve/tests.rs` |
-| `checks/` | Who holds a lock, limits on settings, which mint can be TINY, and the wait |
-| `tokens/` | Moving tokens into and out of the vaults, a lock's NFT, and the metadata of mints |
+| `checks/` | Who holds a lock, which ids are new, limits on settings, which mint can be TINY, and the wait |
+| `tokens/` | Moving tokens into and out of the vaults, a lock's NFT, the collection those are in, and the metadata of mints |
 | `constants.rs` | Account seeds and limits |
 | `errors.rs` | What is refused, and when |
 | `events.rs` | What is written to the log |

@@ -2,8 +2,10 @@
 
 mod blocking;
 mod closing;
+mod collection;
 mod exits;
 mod fakes;
+mod joining;
 mod listing;
 mod minting;
 mod selling;

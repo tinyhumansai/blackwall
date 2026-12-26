@@ -34,8 +34,8 @@ the wrong one. Locks never mix, so each gives back what its mint paid, whatever 
 does. RAM bought on the market can be staked, but frees TINY only together with a lock.
 
 **The lock's NFT.** Whoever holds it controls the lock: they burn RAM against it, and the
-TINY goes to them. The minter keeps no power over it. The minter picks the `id`, which only
-has to be unused by them. The NFT moves with everything in the lock, the TINY that is
+TINY goes to them. The minter keeps no power over it. The minter picks the `id` as the next
+part says. The NFT moves with everything in the lock, the TINY that is
 cooling down included.
 
 - `burn_ram` and `unlock` take the holder's token account and need: its mint is the lock's
@@ -46,6 +46,15 @@ cooling down included.
 - A lost or destroyed NFT leaves its TINY locked for good. Nobody can replace it.
 - When nothing is left in a lock, `unlock` burns the NFT and closes its token account, its
   mint and the lock. All of that rent goes to the holder.
+
+**An id is never used twice.** The first 32 bits of the `id` are the time in Unix seconds,
+and the other 32 are the minter's own. `mint_ram` compares that time with the chain's clock and
+refuses it more than 30 minutes away on either side (`BadLockId`). A lock closes only in
+`unlock`, at least 25 hours after a burn that came after its mint, so by then its id is
+refused for good. The addresses of a lock and its NFT come from the id, so an emptied lock's
+address never holds another one. Callers should take the time from the chain's `Clock`. The
+format ends in February 2106: after that nobody can mint, but `stake`, `unstake`, `withdraw`,
+`burn_ram` and `unlock` go on working.
 
 **Compared with DIEM.** The same: the price of minting, the debt, what a burn frees, the
 cooldown that adds up and restarts, RAM that trades freely. Different on purpose: DIEM
@@ -157,12 +166,32 @@ change.
 Token-2022, 0 decimals, address `[b"lock_nft", minter, id as u64 little-endian]`, supply 1
 for good: `mint_ram` mints one to the minter's associated token account and then removes the
 mint authority. No freeze authority, no permanent delegate, no transfer rules. Extensions:
-`MetadataPointer` to itself, `TokenMetadata` (name `RAM Lock`, symbol `RAMLOCK`, uri
+`MetadataPointer` to itself, `TokenMetadata` (name `RAM Lock 75jJ…cVLx`, with the first and
+last 4 characters of the mint's address and U+2026 between them, symbol `RAMLOCK`, uri
 `https://blackwall.fund/locks/<mint>.json`; update authority the config PDA, which has no
-instruction for it) and `MintCloseAuthority`, the config PDA, used only by `unlock`.
+instruction for it), `GroupMemberPointer` to itself, `TokenGroupMember` of the collection, and
+`MintCloseAuthority`, the config PDA, used only by `unlock`. Neither pointer has an authority.
 
 Our server answers the uri with what the lock holds right now, and an image. It is for
 display: only the `Lock` account counts.
+
+## Lock collection
+
+One mint, made by `initialize`, that every lock's NFT is a member of, so that wallets show them
+together. Token-2022, 0 decimals, address `[b"lock_collection"]`, supply 0 for good: no mint
+authority, no freeze authority, and nobody can close it. Extensions: `MetadataPointer` and
+`GroupPointer` to itself, without an authority, `TokenMetadata` (name `RAM Locks`, symbol
+`RAMLOCK`, uri `https://blackwall.fund/locks.json`) and `TokenGroup`, both with the config PDA
+as the update authority.
+
+- The largest size is `u64::MAX`. Token-2022 counts everyone who joins and never counts down,
+  so with a limit that can be reached, someone could mint and unlock tiny locks until nobody
+  can mint.
+- Only the config PDA can add members, and it signs for that in `mint_ram` alone. A group
+  without an update authority takes no members at all, so it has to have one.
+- No instruction changes the limit, the authority or the metadata. Only a new version of the
+  program could.
+- Only `mint_ram` needs this account. `burn_ram`, `unlock` and a sale don't.
 
 ## Accounts
 
@@ -182,6 +211,7 @@ TINY vault  seeds [b"vault"]       token account of the config PDA
 RAM vault   seeds [b"ram_vault"]   token account of the config PDA
 RAM mint    seeds [RAM_SEED]
 Lock NFT    seeds [b"lock_nft", minter, id as u64 little-endian]
+Collection  seeds [b"lock_collection"]
 ```
 
 ## Instruction accounts
@@ -190,10 +220,13 @@ In this order. `s` signer, `w` writable. Token accounts of the owner may be any 
 account they own with the right mint.
 
 ```text
+initialize  authority (s,w), config (w, init), tiny_mint, vault (w, init),
+            ram_mint (w, init), ram_vault (w, init), lock_collection (w, init), program,
+            program_data, tiny_token_program, ram_token_program, system_program
 mint_ram    owner (s,w), config, nft_mint (w, init), lock (w, init),
-            owner_nft (w, init, associated), tiny_mint, vault (w), owner_tiny (w),
-            ram_mint (w), owner_ram (w), tiny_token_program, ram_token_program,
-            associated_token_program, system_program
+            owner_nft (w, init, associated), lock_collection (w), tiny_mint, vault (w),
+            owner_tiny (w), ram_mint (w), owner_ram (w), tiny_token_program,
+            ram_token_program, associated_token_program, system_program
 stake       owner (s,w), agent, config (w), position (w, init if needed), ram_mint,
             ram_vault (w), owner_ram (w), ram_token_program, system_program
 unstake     owner (s), config (w), position (w)
@@ -207,7 +240,8 @@ set_target  authority (s), config (w), tiny_mint
 set_ram_uri authority (s,w), config, ram_mint (w), ram_token_program, system_program
 ```
 
-Arguments are `u64`, little-endian, in the order given above, except the uri: its length in bytes
+Arguments are `u64`, little-endian, in the order given above (`initialize` starts with the
+cooldown, an `i64` that is never negative). The uri is different: its length in bytes
 as a little-endian `u32`, then the bytes.
 
 ## What must always hold
@@ -224,6 +258,10 @@ as a little-endian `u32`, then the bytes.
 8. No way out (`unstake`, `withdraw`, `burn_ram`, `unlock`) depends on the pause, the
    target or the authority.
 9. Burning all RAM owed on a lock always frees exactly the TINY its mint paid.
+10. No address is ever used for two locks: the id of a lock that has closed is refused from
+    then on, for everyone.
+11. Every lock's NFT is in the collection, nothing else is, and nothing about the collection can
+    stop a burn, an unlock or a sale.
 
 ## What the authority can do
 

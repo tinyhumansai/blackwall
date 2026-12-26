@@ -24,6 +24,8 @@ pub const STAKE_SEED: &[u8] = b"stake";
 pub const LOCK_SEED: &[u8] = b"lock";
 /// First seed of the mint of a lock's NFT, before the minter's address and the id they chose.
 pub const LOCK_NFT_SEED: &[u8] = b"lock_nft";
+/// Seed of the mint that stands for the collection all those NFTs are in.
+pub const LOCK_COLLECTION_SEED: &[u8] = b"lock_collection";
 
 /// Decimals TINY must have. The curve's price is in base units and assumes this.
 pub const TINY_DECIMALS: u8 = 6;
@@ -45,13 +47,31 @@ pub const RAM_URI_START: &str = "https://blackwall.fund/";
 /// rent.
 pub const MAX_RAM_URI_LEN: usize = 100;
 
-/// Name in the metadata of every lock's NFT.
+/// How far the time in a lock's id may be from now, either way, in seconds: 30 minutes. Plenty
+/// for whoever takes the time from the chain's clock and signs within a minute or two.
+pub const LOCK_ID_WINDOW_SECS: i64 = 30 * 60;
+// A closed lock's id must never work again. The earliest a lock can close is the shortest wait
+// after its mint, and its id was at most one window ahead then. It has to be more than one
+// window behind by now, so the wait has to be longer than both together.
+const _: () = assert!(2 * LOCK_ID_WINDOW_SECS < MIN_COOLDOWN_SECS);
+
+/// How the name in the metadata of every lock's NFT begins. A short form of the address of its
+/// mint follows.
 pub const LOCK_NFT_NAME: &str = "RAM Lock";
-/// Symbol in the metadata of every lock's NFT.
+/// Symbol in the metadata of every lock's NFT, and of their collection.
 pub const LOCK_NFT_SYMBOL: &str = "RAMLOCK";
 /// Where wallets find what a lock holds, and a picture. The address of the NFT's mint and
 /// `.json` follow. Our server answers it, and nothing in the program relies on it.
 pub const LOCK_NFT_URI: &str = "https://blackwall.fund/locks/";
+/// Name of the collection.
+pub const LOCK_COLLECTION_NAME: &str = "RAM Locks";
+/// Where wallets find the collection's description and picture. It has to be on the site before
+/// `initialize` runs, like `RAM_URI`, and it never changes.
+pub const LOCK_COLLECTION_URI: &str = "https://blackwall.fund/locks.json";
+/// How many NFTs the collection can take: no limit. Token-2022 counts everyone who ever joined
+/// and never counts down, so with a limit that can be reached, someone could mint and unlock
+/// tiny locks until nobody can mint any more.
+pub const LOCK_COLLECTION_MAX_SIZE: u64 = u64::MAX;
 
 /// Shortest wait, in seconds: 25 hours. Allowances are daily, so with less than a day
 /// the same RAM could earn for two agents on one day. The extra hour is for clocks and

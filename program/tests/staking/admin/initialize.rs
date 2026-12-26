@@ -42,7 +42,14 @@ fn initialize_creates_a_ram_mint_only_the_program_controls() {
     for gift in [0, 1_000_000, 1_000_000_000] {
         let mut env = Env::new(Kind::Legacy, &[], false);
         if gift > 0 {
-            for key in [config_key(), vault_key(), ram_key(), ram_vault_key()] {
+            let new = [
+                config_key(),
+                vault_key(),
+                ram_key(),
+                ram_vault_key(),
+                collection_key(),
+            ];
+            for key in new {
                 env.svm.airdrop(&key, gift).unwrap();
             }
         }

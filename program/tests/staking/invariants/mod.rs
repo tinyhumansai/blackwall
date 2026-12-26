@@ -26,8 +26,8 @@ use staking::{MAX_COOLDOWN_SECS, MIN_COOLDOWN_SECS, MIN_STAKE, TARGET_INTERVAL_S
 const USERS: usize = 4;
 /// One of them is also a user.
 const AGENTS: usize = 3;
-/// Few, so that closed locks' ids are used again.
-const IDS: [u64; 3] = [0, 1, u64::MAX];
+/// How many locks each user has open at most. Few, so that they often close.
+const LOCKS: usize = 3;
 
 /// Actions of `World::step`, the ones that open and close accounts more often.
 const OFTEN: [usize; 23] = [
@@ -67,10 +67,14 @@ struct World {
     agents: [Pubkey; AGENTS],
     /// Each user's position for each agent.
     stakes: [[Option<Held>; AGENTS]; USERS],
-    /// The lock each user minted under each id.
-    locks: [[Option<Held>; IDS.len()]; USERS],
+    /// The locks each user minted that are open.
+    locks: [[Option<Held>; LOCKS]; USERS],
+    /// The ids of those. One that closed keeps its id here until the next one opens.
+    ids: [[u64; LOCKS]; USERS],
+    /// How often a mint was tried, to tell ids of the same second apart.
+    minted: u32,
     /// Who holds the NFT of each of those, while it is open.
-    holders: [[usize; IDS.len()]; USERS],
+    holders: [[usize; LOCKS]; USERS],
     /// The TINY each user has outside the program.
     tiny: [u64; USERS],
     /// RAM burned through the token program: gone, while the debt stays.
@@ -89,6 +93,8 @@ impl World {
             agents,
             stakes: Default::default(),
             locks: Default::default(),
+            ids: Default::default(),
+            minted: 0,
             holders: Default::default(),
             tiny: [FUNDS; USERS],
             burned_directly: 0,

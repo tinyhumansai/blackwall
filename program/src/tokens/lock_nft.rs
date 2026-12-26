@@ -7,27 +7,28 @@ use anchor_spl::token_interface::{
     burn, close_account, mint_to, set_authority, Burn, CloseAccount, MintTo, SetAuthority,
 };
 
-use super::{write_metadata, Metadata};
+use super::{join_collection, write_metadata, Metadata};
 use crate::{MintRam, Unlock, CONFIG_SEED, LOCK_NFT_NAME, LOCK_NFT_SYMBOL, LOCK_NFT_URI};
 
-/// Names the NFT, mints the only one there will ever be to the owner, and gives up the right
+/// Names the NFT, puts it into the collection, mints the only one there will ever be to the owner, and gives up the right
 /// to mint more.
 ///
 /// - `accounts`: those of `mint_ram`, with the NFT's mint and the owner's account for it
 ///   just created.
 ///
-/// Fails if the owner can't pay the rent of the metadata.
+/// Fails if the owner can't pay the rent of what is written into the mint.
 pub(crate) fn issue_nft(accounts: &MintRam) -> Result<()> {
     let (config, mint) = (&accounts.config, &accounts.nft_mint);
     let token_program = &accounts.ram_token_program;
     let signer: &[&[&[u8]]] = &[&[CONFIG_SEED, &[config.bump]]];
     let metadata = Metadata {
-        name: LOCK_NFT_NAME,
+        name: nft_name(&mint.key()),
         symbol: LOCK_NFT_SYMBOL,
         uri: format!("{LOCK_NFT_URI}{}.json", mint.key()),
     };
-    // Before the mint authority goes, since it has to sign for the metadata.
+    // Before the mint authority goes, since it has to sign for both.
     write_metadata(config, mint, &accounts.owner, token_program, metadata)?;
+    join_collection(accounts)?;
     mint_to(
         CpiContext::new_with_signer(
             token_program.key(),
@@ -52,6 +53,17 @@ pub(crate) fn issue_nft(accounts: &MintRam) -> Result<()> {
         AuthorityType::MintTokens,
         None,
     )
+}
+
+/// The name of a lock's NFT, such as `RAM Lock 75jJ…cVLx`, so that people can tell theirs apart.
+/// The site makes the same one.
+///
+/// - `mint`: the address of its mint.
+fn nft_name(mint: &Pubkey) -> String {
+    let address = mint.to_string();
+    // An address is at least 32 characters, all of them one byte.
+    let (first, last) = (&address[..4], &address[address.len() - 4..]);
+    format!("{LOCK_NFT_NAME} {first}…{last}")
 }
 
 /// Burns the NFT, then closes its token account and its mint. The holder signed, and gets

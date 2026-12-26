@@ -1,4 +1,4 @@
-//! `initialize`: creates the config, both vaults and the RAM mint. It works once, since they
+//! `initialize`: creates the config, both vaults, the RAM mint and the locks' collection. It works once, since they
 //! have fixed addresses and can't be created twice.
 //!
 //! Someone could send SOL to those addresses first. That doesn't stop it.
@@ -8,9 +8,9 @@ use anchor_spl::token_interface::{Mint, Token2022, TokenAccount, TokenInterface}
 
 use crate::{
     checks::*,
-    tokens::{write_metadata, Metadata},
-    Config, StakingError, CONFIG_SEED, RAM_DECIMALS, RAM_NAME, RAM_SEED, RAM_SYMBOL, RAM_URI,
-    RAM_VAULT_SEED, VAULT_SEED,
+    tokens::{start_collection, write_metadata, Metadata},
+    Config, StakingError, CONFIG_SEED, LOCK_COLLECTION_SEED, RAM_DECIMALS, RAM_NAME, RAM_SEED,
+    RAM_SYMBOL, RAM_URI, RAM_VAULT_SEED, VAULT_SEED,
 };
 
 /// The accounts of `initialize`. Until it has run, the only thing that says who may run it is
@@ -66,6 +66,21 @@ pub struct Initialize<'info> {
         token::token_program = ram_token_program,
     )]
     pub ram_vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    /// Created here: the mint that stands for the collection of all locks' NFTs. It never has
+    /// tokens, and nobody can close it: without it nobody could mint. Its extensions are
+    /// pointers to the metadata and the group in the mint itself, which the handler fills in.
+    #[account(
+        init,
+        payer = authority,
+        seeds = [LOCK_COLLECTION_SEED],
+        bump,
+        mint::decimals = 0,
+        mint::authority = config,
+        mint::token_program = ram_token_program,
+        extensions::metadata_pointer::metadata_address = lock_collection,
+        extensions::group_pointer::group_address = lock_collection,
+    )]
+    pub lock_collection: Box<InterfaceAccount<'info, Mint>>,
     /// This program. The constraint finds its real program data account, so that nobody can
     /// pass one from a program of their own.
     #[account(constraint = program.programdata_address()? == Some(program_data.key()) @ StakingError::NotDeployer)]
@@ -83,7 +98,7 @@ pub struct Initialize<'info> {
     pub system_program: Program<'info, System>,
 }
 
-/// Checks the settings, fills in the config and writes the RAM metadata.
+/// Checks the settings, fills in the config, writes the RAM metadata and starts the collection.
 ///
 /// - `cooldown_secs`: how long people wait to take tokens out, in seconds.
 /// - `target`: the RAM supply the curve aims for at first, in base units.
@@ -115,9 +130,10 @@ pub(crate) fn initialize(ctx: Context<Initialize>, cooldown_secs: i64, target: u
         &accounts.authority,
         &accounts.ram_token_program,
         Metadata {
-            name: RAM_NAME,
+            name: RAM_NAME.into(),
             symbol: RAM_SYMBOL,
             uri: RAM_URI.into(),
         },
-    )
+    )?;
+    start_collection(accounts)
 }

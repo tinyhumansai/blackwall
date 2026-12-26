@@ -17,7 +17,7 @@ fn the_whole_way_round_returns_exactly_the_tiny() {
             staking::RamMinted {
                 minter: owner,
                 nft: nft_key(&owner, 0),
-                id: 0,
+                id: full_id(0),
                 ram,
                 tiny,
             },
@@ -104,17 +104,18 @@ fn each_mint_gives_back_exactly_what_it_paid() {
     let cheap = env.lock(&owner, 0).locked;
     env.send_ram(&user, &buyer, 9 * RAM);
     env.minter(90 * RAM);
+    let last = id_at(START, u32::MAX);
     let dear = price(&env, RAM);
-    env.mint_ram(&user, u64::MAX, RAM, dear).unwrap();
+    env.mint_ram(&user, last, RAM, dear).unwrap();
     assert!(dear > 5 * cheap / 9);
 
     // The new RAM frees the new lock's TINY, and the old lock never notices.
-    env.burn_ram(&user, u64::MAX, RAM, 0).unwrap();
+    env.burn_ram(&user, last, RAM, 0).unwrap();
     env.wait(COOLDOWN);
     let before = env.balance(&user.tiny);
-    env.unlock(&user, u64::MAX).unwrap();
+    env.unlock(&user, last).unwrap();
     assert_eq!(env.balance(&user.tiny), before + dear);
-    assert!(env.is_gone(&lock_key(&owner, u64::MAX)));
+    assert!(env.is_gone(&lock_key(&owner, last)));
     let old = env.lock(&owner, 0);
     assert_eq!((old.locked, old.minted, old.pending), (cheap, 9 * RAM, 0));
 }
