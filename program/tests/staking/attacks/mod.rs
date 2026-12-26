@@ -24,6 +24,7 @@ macro_rules! substitute {
 }
 
 // After the macro, so that they can use it.
+mod broken_state;
 mod lock_accounts;
 mod ram_mint;
 mod signers;
