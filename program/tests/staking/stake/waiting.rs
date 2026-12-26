@@ -20,7 +20,16 @@ fn stake_unstake_withdraw_returns_exactly_the_stake() {
                 staked_after: 6 * MIN,
             },
         );
-        env.stake(&user, &agent, 4 * MIN).unwrap();
+        let meta = env.stake(&user, &agent, 4 * MIN).unwrap();
+        emitted(
+            &meta,
+            staking::Staked {
+                owner,
+                agent,
+                amount: 4 * MIN,
+                staked_after: 10 * MIN,
+            },
+        );
         let position = env.position(&owner, &agent);
         assert_eq!((position.staked, position.pending), (10 * MIN, 0));
         assert_eq!(env.balance(&ram_vault_key()), 10 * MIN);
