@@ -23,14 +23,17 @@ cargo test --test staking compute -- --nocapture   # shows what the calls cost
 | `locks/prices.rs` | Every price in `curve_vectors.json`, and the end of the curve |
 | `locks/amounts.rs` | Refused amounts, and what `min_tiny` is for |
 | `locks/waiting.rs` | The wait after a burn |
-| `locks/closing.rs` | Using a lock's id again, and doing it all in one transaction |
+| `locks/closing.rs` | An id that is in use, and doing it all in one transaction |
+| `locks/ids.rs` | The time in an id, and that no id opens a second lock |
 | `locks/mishaps.rs` | Destroyed RAM, donations, and accounts that refuse tokens |
 | `locks/compute.rs` | That the dearest mint fits the default compute budget |
 | `nft/minting.rs` | What a lock's NFT is, and that nobody can change it |
 | `nft/selling.rs` | The NFT changes hands: what the seller loses and the buyer gets |
 | `nft/listing.rs` | An NFT that a marketplace may move |
 | `nft/fakes.rs` | Another lock's NFT, copies, empty accounts, forged accounts |
-| `nft/closing.rs` | The last `unlock`, rent, reused ids, and a destroyed NFT |
+| `nft/closing.rs` | The last `unlock`, rent, old accounts, and a destroyed NFT |
+| `nft/collection.rs` | The collection: what it is, its limit, and that nobody can change it |
+| `nft/joining.rs` | Who gets into the collection, and that it stops no exit |
 | `nft/blocking.rs` | Trying to stop somebody's mint |
 | `nft/exits.rs` | What can delay the last `unlock`, and how the holder gets out |
 | `stake/waiting.rs` | Staking, unstaking, and the wait |

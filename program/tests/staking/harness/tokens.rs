@@ -7,7 +7,7 @@ impl Env {
     ///
     /// - `program`: that token program.
     /// - `space`: how many bytes.
-    pub(super) fn blank(&mut self, program: Pubkey, space: usize) -> Pubkey {
+    pub fn blank(&mut self, program: Pubkey, space: usize) -> Pubkey {
         let key = Pubkey::new_unique();
         let account = Account {
             // Plenty, so that token metadata can grow the mint.

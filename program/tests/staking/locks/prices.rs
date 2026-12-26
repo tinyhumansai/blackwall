@@ -79,7 +79,7 @@ fn a_target_below_the_supply_changes_nobodys_lock() {
     env.set_target(TARGET / 10 * 9).unwrap();
     // 140 is past 150% of 90.
     fails(
-        env.mint_ram(&user, 1, 1, u64::MAX),
+        env.mint_ram(&user, id_at(env.now(), 1), 1, u64::MAX),
         code(StakingError::PastCurve),
     );
     env.burn_ram(&user, 0, 6 * RAM, 0).unwrap();

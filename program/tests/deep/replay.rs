@@ -12,7 +12,7 @@ fn random(rng: &mut Rng, len: usize) -> Vec<u8> {
 fn random_sequences() {
     let mut rng = Rng(1);
     let mut seen = Seen::new();
-    for _ in 0..50 {
+    for _ in 0..120 {
         for (what, n) in World::run(&random(&mut rng, 400)) {
             *seen.entry(what).or_default() += n;
         }

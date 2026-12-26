@@ -1,4 +1,5 @@
-//! Reusing a lock's id, before it closes and after. `nft/closing.rs` has the rest.
+//! Reusing a lock's id while it is open, and using a lock after it closed. `ids.rs` has the
+//! rest.
 
 use super::*;
 
@@ -53,22 +54,16 @@ fn a_closed_lock_stays_closed() {
             assert_eq!(env.balance(&vault_key()), vault);
         }
 
-        // Its id opens a new lock, with nothing of the old one, gift or not.
-        let tiny = price(&env, RAM);
+        // Its id opens no other lock either, gift or not.
         let mint = args::MintRam {
-            id: 0,
+            id: full_id(0),
             ram: RAM,
-            max_tiny: tiny,
+            max_tiny: FUNDS,
         };
         let mint = instruction(env.mint_ram_accounts(&user, 0), mint);
-        env.send(&[unlock, gift, mint], &[&user.key]).unwrap();
-        let lock = env.lock(&owner, 0);
-        assert_eq!((lock.locked, lock.minted), (tiny, RAM));
-        assert_eq!((lock.pending, lock.unlock_at), (0, 0));
-        fails(env.unlock(&user, 0), code(StakingError::ZeroAmount));
-        env.burn_ram(&user, 0, RAM, 0).unwrap();
-        env.wait(COOLDOWN);
-        env.unlock(&user, 0).unwrap();
+        let refused = env.send(&[unlock.clone(), gift, mint], &[&user.key]);
+        fails(refused, code(StakingError::BadLockId));
+        env.send(&[unlock], &[&user.key]).unwrap();
         assert!(env.is_gone(&key));
         assert_eq!(env.balance(&user.tiny), FUNDS - env.lock(&owner, 1).locked);
     }

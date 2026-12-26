@@ -1,5 +1,5 @@
-//! The name, symbol and link that Token-2022 keeps in a mint itself: the RAM mint's, and
-//! those of each lock's NFT. They are written once. After that only the RAM mint's link can
+//! The name, symbol and link that Token-2022 keeps in a mint itself: the RAM mint's, those of
+//! each lock's NFT and those of their collection. They are written once. After that only the RAM mint's link can
 //! change, with `set_ram_uri`.
 
 use anchor_lang::prelude::*;
@@ -19,7 +19,7 @@ use crate::{Config, CONFIG_SEED};
 /// What to write.
 pub(crate) struct Metadata {
     /// The name wallets show.
-    pub name: &'static str,
+    pub name: String,
     /// The short name wallets show.
     pub symbol: &'static str,
     /// Where they find a description and a picture.
@@ -44,7 +44,7 @@ pub(crate) fn write_metadata<'info>(
     metadata: Metadata,
 ) -> Result<()> {
     let metadata = TokenMetadata {
-        name: metadata.name.into(),
+        name: metadata.name,
         symbol: metadata.symbol.into(),
         uri: metadata.uri,
         ..Default::default()
@@ -115,8 +115,7 @@ fn read_metadata(mint: &InterfaceAccount<Mint>) -> Result<TokenMetadata> {
     Ok(state.get_variable_len_extension::<TokenMetadata>()?)
 }
 
-/// Pays the rent for the metadata. Token-2022 grows the mint to fit it, but doesn't pay for
-/// it.
+/// Pays the rent for the metadata.
 ///
 /// - `mint`: the mint, still without this metadata.
 /// - `payer`: who pays.
@@ -128,11 +127,28 @@ fn pay_for_metadata<'info>(
     payer: &Signer<'info>,
     metadata: &TokenMetadata,
 ) -> Result<()> {
-    let mint = mint.to_account_info();
     // The library's own length, because Token-2022 adds 2 bytes to one that would be the
     // same as a multisig account's.
-    let size = StateWithExtensions::<MintState>::unpack(&mint.try_borrow_data()?)?
-        .try_get_new_account_len_for_variable_len_extension(metadata)?;
+    let size =
+        StateWithExtensions::<MintState>::unpack(&mint.to_account_info().try_borrow_data()?)?
+            .try_get_new_account_len_for_variable_len_extension(metadata)?;
+    pay_rent_for(mint, payer, size)
+}
+
+/// Pays the rent for a mint that is about to grow. Token-2022 makes it longer when it writes
+/// to it, but doesn't pay for that.
+///
+/// - `mint`: the mint.
+/// - `payer`: who pays.
+/// - `size`: how long the mint is going to be, in bytes.
+///
+/// Fails with the system program's error if the payer has too little SOL.
+pub(super) fn pay_rent_for<'info>(
+    mint: &InterfaceAccount<'info, Mint>,
+    payer: &Signer<'info>,
+    size: usize,
+) -> Result<()> {
+    let mint = mint.to_account_info();
     let rent = Rent::get()?.minimum_balance(size);
     // Someone may have sent SOL to this address before. Then less is missing, or nothing.
     let missing = rent.saturating_sub(mint.lamports());

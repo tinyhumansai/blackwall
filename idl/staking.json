@@ -4,7 +4,7 @@
     "name": "staking",
     "version": "0.1.0",
     "spec": "0.1.0",
-    "description": "Blackwall staking program (draft, unaudited)",
+    "description": "Blackwall's RAM and staking program (not audited)",
     "repository": "https://github.com/tinyhumansai/blackwall-contracts"
   },
   "docs": [
@@ -343,6 +343,39 @@
           }
         },
         {
+          "name": "lock_collection",
+          "docs": [
+            "Created here: the mint that stands for the collection of all locks' NFTs. It never has",
+            "tokens, and nobody can close it: without it nobody could mint. Its extensions are",
+            "pointers to the metadata and the group in the mint itself, which the handler fills in."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  99,
+                  107,
+                  95,
+                  99,
+                  111,
+                  108,
+                  108,
+                  101,
+                  99,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "program",
           "docs": [
             "This program. The constraint finds its real program data account, so that nobody can",
@@ -396,7 +429,9 @@
         "Locks TINY at the curve's price, at most `max_tiny`, and mints `ram` and the NFT that",
         "holds the lock.",
         "",
-        "- `id`: any number the owner has no lock under.",
+        "- `id`: the time in Unix seconds, times 2^32, plus any number below 2^32. The time must",
+        "be within 30 minutes of the chain's clock when this runs, so whoever signs later than",
+        "that needs a new id. The owner must not have used the id before.",
         "- `ram`: RAM to mint, in base units.",
         "- `max_tiny`: the most TINY to lock for all of it, in base units."
       ],
@@ -447,8 +482,9 @@
           "docs": [
             "Created here: the mint of the lock's NFT, one for each owner and id. `init` refuses one",
             "that exists, so no mint ever adds to an open lock or replaces it. It has no freeze",
-            "authority, and two extensions: a pointer to metadata in the mint itself, which nobody",
-            "can move, and the right of the config to close it, which only `unlock` uses."
+            "authority. Its extensions are pointers to the metadata and the membership in the mint",
+            "itself, which nobody can move, and the right of the config to close it, which only",
+            "`unlock` uses."
           ],
           "writable": true,
           "pda": {
@@ -504,8 +540,8 @@
         {
           "name": "owner_nft",
           "docs": [
-            "Created here: the owner's associated token account, where the NFT goes. An old one is",
-            "refused, since someone may still be allowed to spend from it."
+            "Created here: the owner's associated token account, where the NFT goes. There can't be",
+            "an old one, as this mint has never existed before."
           ],
           "writable": true,
           "pda": {
@@ -560,6 +596,37 @@
                 89
               ]
             }
+          }
+        },
+        {
+          "name": "lock_collection",
+          "docs": [
+            "The collection the NFT joins. Writable, because it counts its members."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  111,
+                  99,
+                  107,
+                  95,
+                  99,
+                  111,
+                  108,
+                  108,
+                  101,
+                  99,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              }
+            ]
           }
         },
         {
@@ -1839,6 +1906,11 @@
       "code": 6022,
       "name": "UriTooLong",
       "msg": "The link must be at most 100 bytes"
+    },
+    {
+      "code": 6023,
+      "name": "BadLockId",
+      "msg": "The first 32 bits of the id must be the time now, in Unix seconds"
     }
   ],
   "types": [

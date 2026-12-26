@@ -1,11 +1,6 @@
 ; What functions that are not read leave in memory. `num` is a number, `ptr_heap` a new
 ; pointer. r1 points to where the result goes, r0 is the returned register.
 
-; 128-bit results are written through r1.
-#[type((*i64)(r1+0):num)]
-#[type((*i64)(r1+8):num)]
-^__(multi3|udivti3|umodti3|ashlti3|lshrti3|ashrti3)$
-
 ; The five numbers of the clock.
 #[type((*i64)(r1+0):num)]
 #[type((*i64)(r1+8):num)]

@@ -50,9 +50,15 @@ impl World {
             user.ram = env.ram_account(&user.key.pubkey());
         }
         let agents = [users[0].pk(), Pubkey::new_unique()];
-        let nfts = std::array::from_fn(|n| nft_key(&users[n / IDS.len()].pk(), IDS[n % IDS.len()]));
 
-        let (strange, sets) = strange_accounts(&mut env, &users, &agents, &nfts, exts);
+        let first = env.now();
+        let (strange, sets) = strange_accounts(&mut env, &users, &agents, exts);
+        // The first one was used for those, and is closed.
+        let ids = std::array::from_fn(|n| {
+            let time = if n == 0 { first } else { env.now() };
+            id_at(time, IDS[n % IDS.len()])
+        });
+        let nfts = std::array::from_fn(|n| nft_key(&users[n / IDS.len()].pk(), ids[n]));
         let model = Model {
             now: env.now(),
             target,
@@ -69,6 +75,9 @@ impl World {
             ram: [0; USERS],
             stakes: Default::default(),
             locks: Default::default(),
+            ids,
+            used: [(0, ids[0])].into(),
+            opened: 1,
             slots: Default::default(),
             junk: Vec::new(),
             donated_tiny: 0,
@@ -80,7 +89,7 @@ impl World {
             users,
             agents,
             nfts,
-            loose: (0..LOCKS).map(|_| Keypair::new()).collect(),
+            loose: nfts.iter().map(loose_key).collect(),
             model,
             strange,
             sets,
@@ -140,9 +149,8 @@ fn strange_accounts(
     env: &mut Env,
     users: &[User],
     agents: &[Pubkey],
-    nfts: &[Pubkey],
     exts: &[Ext],
-) -> (Vec<Pubkey>, Vec<Vec<(Pubkey, Pubkey)>>) {
+) -> (Vec<Pubkey>, Vec<Fakes>) {
     let mut strange = vec![env.treasury, Pubkey::new_unique(), SYSTEM, staking::ID, ATA];
     // Another mint like TINY, with accounts for everyone.
     let mint = env.mint;
@@ -157,44 +165,54 @@ fn strange_accounts(
     env.mint = mint;
     // Another one like RAM, which the config can mint too. Anyone can make that.
     let program = spl_token_2022::ID;
-    let fake = env.blank_mint(&config_key());
+    let maker = env.deployer.insecure_clone();
+    let fake = env.blank_mint(&maker.pubkey());
     let mut ram = vec![(ram_key(), fake)];
     ram.push((
         ram_vault_key(),
         env.token_account(program, fake, &config_key()),
     ));
     for user in users {
-        ram.push((user.ram, env.token_account(program, fake, &user.pk())));
+        let account = env.token_account(program, fake, &user.pk());
+        let by = maker.pubkey();
+        let ix = token_ix::mint_to(&program, &fake, &account, &by, &[], 1 << 50).unwrap();
+        env.send(&[ix], &[&maker]).unwrap();
+        ram.push((user.ram, account));
     }
+    let kind = token_ix::AuthorityType::MintTokens;
+    let (by, to) = (maker.pubkey(), config_key());
+    let ix = token_ix::set_authority(&program, &fake, Some(&to), kind, &by, &[]).unwrap();
+    env.send(&[ix], &[&maker]).unwrap();
     // The vaults' owner has other accounts too.
     strange.push(env.tiny_account(&config_key()));
     strange.push(env.ram_account(&config_key()));
     // NFTs that look like a lock's. For that there has to be a lock, which then closes.
-    env.mint_ram(&users[0], IDS[0], RAM, u64::MAX).unwrap();
+    let id = id_at(env.now(), IDS[0]);
+    let nft = nft_key(&users[0].pk(), id);
+    env.mint_ram(&users[0], id, RAM, u64::MAX).unwrap();
     for user in users {
-        let (copy, account) = env.copy_nft(user, &nfts[0]);
+        let (copy, account) = env.copy_nft(user, &nft);
         strange.extend([copy, account]);
     }
     // The right bytes under another program.
-    for real in [config_key(), lock_of(&nfts[0]), nfts[0]] {
+    for real in [config_key(), lock_of(&nft), nft] {
         let mut forged = env.svm.get_account(&real).unwrap();
         forged.owner = Pubkey::new_unique();
         let key = Pubkey::new_unique();
         env.svm.set_account(key, forged).unwrap();
         strange.push(key);
     }
-    env.burn_ram(&users[0], IDS[0], RAM, 0).unwrap();
+    env.burn_ram(&users[0], id, RAM, 0).unwrap();
     env.wait(COOLDOWN);
-    env.unlock(&users[0], IDS[0]).unwrap();
+    env.unlock(&users[0], id).unwrap();
 
     strange.extend([config_key(), vault_key(), ram_key(), ram_vault_key(), mint]);
     strange.extend(BOTH.map(Kind::program));
     for user in users {
         strange.extend([user.pk(), user.tiny, user.ram]);
         strange.extend(agents.iter().map(|agent| position_key(&user.pk(), agent)));
-        strange.extend(nfts.iter().map(|nft| nft_account(&user.pk(), nft)));
     }
-    strange.extend(nfts.iter().flat_map(|nft| [*nft, lock_of(nft)]));
+    strange.push(collection_key());
 
     // Somebody else's things instead of one's own, all or some.
     let mut sets = vec![tiny, ram];
@@ -202,17 +220,6 @@ fn strange_accounts(
         let (from, to): (&User, &User) = (&users[a], &users[b]);
         sets.push(vec![(from.tiny, to.tiny), (from.ram, to.ram)]);
     }
-    // Another lock and its NFT.
-    for (i, nft) in nfts.iter().enumerate() {
-        let other = &nfts[(i + 1) % nfts.len()];
-        let mut set = vec![(*nft, *other), (lock_of(nft), lock_of(other))];
-        for user in users {
-            set.push((nft_account(&user.pk(), nft), nft_account(&user.pk(), other)));
-        }
-        sets.push(set);
-    }
-    // An NFT as if it were RAM: the config could sign for its metadata too.
-    sets.extend(nfts.iter().map(|nft| vec![(ram_key(), *nft)]));
     strange.extend(sets.iter().take(2).flatten().map(|(_, fake)| *fake));
     (strange, sets)
 }

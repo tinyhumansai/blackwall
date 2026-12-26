@@ -14,7 +14,7 @@ publish = false
 
 [lib]
 crate-type = ["cdylib"]
-name = "staking"
+name = "staking_rules"
 path = "gen/src/lib.rs"
 
 [features]
@@ -30,6 +30,7 @@ anchor-debug = []
 idl-build = []
 
 [dependencies]
+spl-token-group-interface = "0.7.2"
 anchor-lang = { version = "1.2.2", features = ["init-if-needed"] }
 # The real crate with models in place of its CPI calls.
 anchor-spl = { path = "spl", package = "token-model" }

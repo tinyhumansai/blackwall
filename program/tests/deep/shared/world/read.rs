@@ -150,10 +150,10 @@ fn mint(m: &Model, u: usize, likely: bool, bytes: &mut Bytes) -> Op {
     // Mostly an id that is free.
     let free = |&(u, id): &(usize, usize)| {
         let n = u * IDS.len() + id;
-        m.locks[n].is_none() && m.slots[n].0[u].is_none()
+        m.locks[n].is_none()
     };
     let first = bytes.below(IDS.len());
-    let (u, id) = (0..LOCKS)
+    let (u, k) = (0..LOCKS)
         .map(|i| {
             let n = (u * IDS.len() + first + i) % LOCKS;
             (n / IDS.len(), n % IDS.len())
@@ -169,14 +169,40 @@ fn mint(m: &Model, u: usize, likely: bool, bytes: &mut Bytes) -> Op {
         2 => m.target.saturating_sub(m.ram_supply),
         _ => 1 << bytes.below(24),
     };
+    let n = u * IDS.len() + k;
+    let id = if m.locks[n].is_some() {
+        m.ids[n]
+    } else {
+        id(m, n, bytes)
+    };
     let ram = bytes.amount(most);
     let price = staking::curve::cost(m.ram_supply, ram, m.target).unwrap_or(0);
     Op::Mint {
         u,
+        k,
         id,
         ram,
         max_tiny: bytes.limit(price, u64::MAX),
     }
+}
+
+/// An id for a new lock `n`: mostly one that works, up to the last second of the window, or
+/// one just past it, far off, or used before.
+fn id(m: &Model, n: usize, bytes: &mut Bytes) -> u64 {
+    let window = staking::LOCK_ID_WINDOW_SECS;
+    let off = match bytes.below(16) {
+        0 | 1 => return m.ids[n],
+        2 => window,
+        3 => -window,
+        4 => window + 1,
+        5 => -window - 1,
+        // The harness takes an id below 2^32 for a short name.
+        6 => return bytes.word() | 1 << 32,
+        7 => bytes.byte() as i64 * 60 * 60,
+        8..=10 => bytes.word() as i64 % (window + 1),
+        _ => 0,
+    };
+    id_at(m.now + off, IDS[n % IDS.len()])
 }
 
 /// A lock, a token account of its NFT and who signs. Mostly the holder of one that `want`s.

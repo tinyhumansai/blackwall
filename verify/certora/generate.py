@@ -2,6 +2,8 @@
 """Turns a copy of the program's src into what the prover reads. All it changes:
 
 - `curve` becomes the model in spec/curve.rs;
+- the share that a burn frees is any number up to `locked`, which is what the prover needs
+  of what `contracts/verify/curve/lock.rs` proves;
 - a failed `require!` ends the run there, and errors have no text. A failed instruction
   changes nothing, so rules only look at runs that succeed;
 - the rules are added.
@@ -31,13 +33,20 @@ def once(files, pattern, new, flags=0):
 shutil.rmtree(src / "curve", ignore_errors=True)
 shutil.copy(spec / "curve.rs", src / "curve.rs")
 files = sorted(src.rglob("*.rs"))
+once(files, r"let share = u128::from\(self\.locked\) \* u128::from\(ram\) / u128::from\(self\.minted\);",
+     "let part: u64 = cvlr::nondet::nondet();\n        cvlr::cvlr_assume!(part <= self.locked);\n"
+     "        let share = u128::from(part);")
 errors = once(files, r"#\[error_code\]", "#[derive(Clone, Copy, Debug)]")
 errors.write_text(re.sub(r"^\s*#\[msg\(.*?\)\]\n", "", errors.read_text(), flags=re.M | re.S))
 
 for path in files:
     # The macros of the same shape in spec/rules/mod.rs.
     text = re.sub(r"\brequire!\(", "go_on_if!(", path.read_text())
-    path.write_text(re.sub(r"\berror!\(", "stop!(", text))
+    text = re.sub(r"\berror!\(", "stop!(", text)
+    # The same for a failed sum or conversion: the error it makes only leaves the program.
+    text = re.sub(r"\.ok_or\(StakingError::\w+\)\?", ".unwrap_or_else(|| crate::rules::failed())", text)
+    text = re.sub(r"\.map_err\(\|_\| StakingError::\w+\)\?", ".unwrap_or_else(|_| crate::rules::failed())", text)
+    path.write_text(text)
 
 shutil.copytree(spec / "rules", src / "rules")
 lib = src / "lib.rs"

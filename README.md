@@ -4,9 +4,10 @@ People lock TINY to mint RAM, burn RAM to get that TINY back, and stake RAM so t
 gets inference. Each lock is held as an NFT and can be sold. It is a Solana program written
 with Anchor.
 
-**On mainnet, but paused and not audited.** One key, the deployer's, can still upgrade it and
-change its settings. That moves to a multisig before it opens. The design is specified in
-[`docs/ram.md`](docs/ram.md). [blackwall.fund](https://blackwall.fund) is the site that uses it.
+**On mainnet, without an outside audit.** One key, the deployer's, can upgrade the program and
+change its settings. It is a single key, not a multisig, and whoever has it can reach the
+tokens in the program by replacing it. The `paused` field of the program's config says whether
+minting and staking are open. The design is specified in [`docs/ram.md`](docs/ram.md). [blackwall.fund](https://blackwall.fund) is the site that uses it.
 
 | | Address |
 | --- | --- |
@@ -21,6 +22,7 @@ change its settings. That moves to a multisig before it opens. The design is spe
 | [`program/tests/`](program/tests/README.md) | Tests that run the built program |
 | [`docs/ram.md`](docs/ram.md) | The specification: rules, accounts, and what must always hold |
 | [`verify/`](verify/README.md) | Fuzzers, planted bugs and proofs. In progress |
+| [`deploy/`](deploy/README.md) | The command that deploys the program, step by step, and its rehearsal |
 | `idl/staking.json` | The program's interface, for whoever calls it. CI checks that it is what the build gives |
 | `curve_vectors.json` | Prices that the program, the server and the site must all agree on |
 | `Anchor.toml`, `Cargo.toml` | The workspace. Anchor looks in `programs/` unless told, so `Anchor.toml` names `program` |

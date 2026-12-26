@@ -16,7 +16,7 @@ impl World {
     pub(super) fn step(&mut self, rng: &mut Rng, action: usize, direct_burns: bool) -> bool {
         let u = rng.below(USERS as u64) as usize;
         let a = rng.below(AGENTS as u64) as usize;
-        let l = rng.below(IDS.len() as u64) as usize;
+        let l = rng.below(LOCKS as u64) as usize;
         let held = self.env.balance(&self.users[u].ram);
         // Often everything, so that accounts close.
         let mut part = |most: u64| match rng.below(3) {

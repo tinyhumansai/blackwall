@@ -67,6 +67,20 @@ impl World {
         assert_eq!(metadata.name, staking::RAM_NAME);
         assert_eq!(metadata.symbol, staking::RAM_SYMBOL);
         assert_eq!(metadata.uri, m.ram_uri);
+        self.check_collection();
+    }
+
+    /// Nothing about it changes but the count, and that can't ever stop a mint.
+    fn check_collection(&self) {
+        let data = self.env.svm.get_account(&collection_key()).unwrap().data;
+        let mint = StateWithExtensions::<MintState>::unpack(&data).unwrap();
+        assert_eq!((mint.base.supply, mint.base.decimals), (0, 0));
+        assert!(mint.base.mint_authority.is_none() && mint.base.freeze_authority.is_none());
+        let group = mint.get_extension::<TokenGroup>().unwrap();
+        assert_eq!(u64::from(group.size), self.model.opened);
+        assert_eq!(u64::from(group.max_size), u64::MAX);
+        assert_eq!(group.update_authority.get(), Some(config_key()));
+        assert_eq!(group.mint, collection_key());
     }
 
     /// A mint of the program's, with metadata of its own that only the config can change.
@@ -130,7 +144,7 @@ impl World {
         self.check_nft(n, slots);
         let lock = self
             .env
-            .lock(&self.users[n / IDS.len()].pk(), IDS[n % IDS.len()]);
+            .lock(&self.users[n / IDS.len()].pk(), self.model.ids[n]);
         let want = self.model.locks[n].unwrap();
         assert_eq!(
             (lock.locked, lock.minted, lock.pending, lock.unlock_at),
@@ -154,7 +168,16 @@ impl World {
         let closer = Option::<Pubkey>::from(closer.close_authority);
         assert_eq!(closer, Some(config_key()));
         let (_, metadata) = self.mint_and_metadata(&self.nfts[n]);
-        assert_eq!(metadata.name, staking::LOCK_NFT_NAME);
+        // docs/ram.md: the start and the end of the address, so that locks can be told apart.
+        let address = self.nfts[n].to_string();
+        let ends = (&address[..4], &address[address.len() - 4..]);
+        let name = format!("{} {}…{}", staking::LOCK_NFT_NAME, ends.0, ends.1);
+        assert_eq!(metadata.name, name);
+        let member = mint.get_extension::<TokenGroupMember>().unwrap();
+        assert_eq!(
+            (member.mint, member.group),
+            (self.nfts[n], collection_key())
+        );
         assert_eq!(metadata.symbol, staking::LOCK_NFT_SYMBOL);
         let uri = format!("{}{}.json", staking::LOCK_NFT_URI, self.nfts[n]);
         assert_eq!(metadata.uri, uri);

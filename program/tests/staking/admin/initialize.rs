@@ -12,7 +12,8 @@ fn the_program_and_the_ram_mint_are_at_their_published_addresses() {
     assert_eq!(ram_key().to_string(), ram_mint);
     // And that is where `initialize` puts it.
     let env = Env::ready(Kind::Legacy);
-    assert_eq!(env.config().ram_bump, 255);
+    let (_, bump) = Pubkey::find_program_address(&[staking::RAM_SEED], &staking::ID);
+    assert_eq!(env.config().ram_bump, bump);
     assert!(!env.is_gone(&ram_mint.parse().unwrap()));
 }
 
@@ -42,7 +43,14 @@ fn initialize_creates_a_ram_mint_only_the_program_controls() {
     for gift in [0, 1_000_000, 1_000_000_000] {
         let mut env = Env::new(Kind::Legacy, &[], false);
         if gift > 0 {
-            for key in [config_key(), vault_key(), ram_key(), ram_vault_key()] {
+            let new = [
+                config_key(),
+                vault_key(),
+                ram_key(),
+                ram_vault_key(),
+                collection_key(),
+            ];
+            for key in new {
                 env.svm.airdrop(&key, gift).unwrap();
             }
         }

@@ -34,9 +34,30 @@ pub fn position_key(owner: &Pubkey, agent: &Pubkey) -> Pubkey {
     pda(&[staking::STAKE_SEED, owner.as_ref(), agent.as_ref()])
 }
 
+/// An id as `mint_ram` wants it: the time in Unix seconds, then 32 bits to tell apart what
+/// one minter opens in the same second.
+pub fn id_at(time: i64, number: u32) -> u64 {
+    u64::try_from(time).unwrap() << 32 | u64::from(number)
+}
+
+/// Tests call a wallet's locks 0, 1 and 2. A number without a time stands for that one made
+/// at `START`, when a new chain begins.
+pub fn full_id(id: u64) -> u64 {
+    match u32::try_from(id) {
+        Ok(number) => id_at(START, number),
+        Err(_) => id,
+    }
+}
+
 /// The mint of the NFT for the lock `minter` opened under `id`.
 pub fn nft_key(minter: &Pubkey, id: u64) -> Pubkey {
+    let id = full_id(id);
     pda(&[staking::LOCK_NFT_SEED, minter.as_ref(), &id.to_le_bytes()])
+}
+
+/// The mint that all locks' NFTs belong to, as a collection.
+pub fn collection_key() -> Pubkey {
+    pda(&[staking::LOCK_COLLECTION_SEED])
 }
 
 /// The lock whose NFT has this mint.

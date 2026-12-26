@@ -4,7 +4,7 @@ use super::*;
 
 impl Env {
     /// The bytes of an account that must exist.
-    pub(super) fn data(&self, key: &Pubkey) -> Vec<u8> {
+    pub fn data(&self, key: &Pubkey) -> Vec<u8> {
         self.svm.get_account(key).unwrap().data
     }
 
@@ -51,7 +51,7 @@ impl Env {
         assert_eq!(data.len(), 8 + 32 + 32 + 5 * 8 + 1);
         assert_eq!(&data[8..40], nft_key(minter, id).as_ref());
         assert_eq!(&data[40..72], minter.as_ref());
-        assert_eq!(data[72..80], id.to_le_bytes());
+        assert_eq!(data[72..80], full_id(id).to_le_bytes());
         Lock::try_deserialize(&mut data.as_slice()).unwrap()
     }
 }

@@ -55,12 +55,13 @@ fn guarded_token_accounts_never_trap_anything() {
     user.tiny = guarded_tiny;
     assert!(env.withdraw(&user, &agent).is_err());
     assert!(env.unlock(&user, 0).is_err());
+    let id = id_at(env.now(), 1);
     let args = args::MintRam {
-        id: 1,
+        id,
         ram: RAM,
         max_tiny: FUNDS,
     };
-    let mut accounts = env.mint_ram_accounts(&user, 1);
+    let mut accounts = env.mint_ram_accounts(&user, id);
     accounts.owner_tiny = tiny;
     env.call(accounts, args, &user.key).unwrap();
     assert!(env.stake(&user, &agent, RAM).is_err());
@@ -80,11 +81,11 @@ fn guarded_token_accounts_never_trap_anything() {
         ram,
     };
     env.send_ram(&user, &plain, RAM);
-    env.burn_ram(&plain, 1, RAM, 0).unwrap();
+    env.burn_ram(&plain, id, RAM, 0).unwrap();
     env.burn_ram(&plain, 0, 4 * RAM, 0).unwrap();
     env.wait(COOLDOWN);
     env.unlock(&plain, 0).unwrap();
-    env.unlock(&plain, 1).unwrap();
+    env.unlock(&plain, id).unwrap();
     assert_eq!(env.balance(&tiny), FUNDS);
 }
 

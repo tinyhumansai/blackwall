@@ -13,6 +13,7 @@ impl Env {
             nft_mint: nft,
             lock: lock_of(&nft),
             owner_nft: nft_account(&user.pk(), &nft),
+            lock_collection: collection_key(),
             tiny_mint: self.mint,
             vault: vault_key(),
             owner_tiny: user.tiny,
@@ -25,9 +26,14 @@ impl Env {
         }
     }
 
-    /// `mint_ram`: `user` mints `ram` for at most `max_tiny`, in a new lock `id`.
+    /// `mint_ram`: `user` mints `ram` for at most `max_tiny`, in a new lock `id`. Once time has
+    /// passed, `id` has to come from `id_at`.
     pub fn mint_ram(&mut self, user: &User, id: u64, ram: u64, max_tiny: u64) -> Outcome {
-        let args = staking::instruction::MintRam { id, ram, max_tiny };
+        let args = staking::instruction::MintRam {
+            id: full_id(id),
+            ram,
+            max_tiny,
+        };
         self.call(self.mint_ram_accounts(user, id), args, &user.key)
     }
 

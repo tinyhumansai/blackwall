@@ -11,6 +11,7 @@ repository = "https://github.com/tinyhumansai/blackwall-contracts"
 anchor-lang = { version = "1.2.2", features = ["init-if-needed"] }
 anchor-spl = "1.2.2"
 solana-security-txt = "1.1.3"
+spl-token-group-interface = "0.7.2"
 
 # The version whose official image `solana-verify` builds in. Another one gives another hash.
 [workspace.metadata.cli]

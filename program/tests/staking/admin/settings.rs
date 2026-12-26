@@ -93,6 +93,7 @@ fn pause_blocks_only_new_mints_and_stakes() {
     assert_eq!(env.balance(&user.tiny), FUNDS);
 
     env.pause(false);
-    env.mint_ram(&user, 0, STAKE, FUNDS).unwrap();
+    env.mint_ram(&user, id_at(env.now(), 0), STAKE, FUNDS)
+        .unwrap();
     env.stake(&user, &agent, STAKE).unwrap();
 }

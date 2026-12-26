@@ -38,5 +38,7 @@ macro_rules! stop {
 }
 
 mod accounts;
+mod admin;
+mod burn;
 mod stake;
 mod withdraw;

@@ -10,7 +10,7 @@ impl World {
         let (mut tiny, mut ram, mut counting, mut minted) = (0, 0, 0, 0);
         for (u, user) in self.users.iter().enumerate() {
             let owner = user.pk();
-            for (l, id) in IDS.into_iter().enumerate() {
+            for (l, id) in self.ids[u].into_iter().enumerate() {
                 let Some(want) = self.locks[u][l] else {
                     assert!(env.is_gone(&lock_key(&owner, id)));
                     assert!(env.is_gone(&nft_key(&owner, id)));

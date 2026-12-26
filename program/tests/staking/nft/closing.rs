@@ -32,10 +32,10 @@ fn the_last_unlock_closes_all_three_and_returns_the_rent() {
     }
 }
 
-/// Everyone who ever held it may still have an account for that mint. None of them gets
-/// anything out of the next NFT there.
+/// Everyone who ever held it may still have an account for that mint, with or without a later
+/// one from anybody. No other NFT ever comes to it.
 #[test]
-fn old_empty_accounts_get_nothing_from_a_new_lock() {
+fn old_empty_accounts_of_a_closed_lock_are_worth_nothing() {
     let (mut env, seller, buyer, nft) = sale(Kind::Legacy);
     env.send_nft(&seller, &buyer, &nft);
     env.send_ram(&seller, &buyer, 10 * RAM);
@@ -54,16 +54,18 @@ fn old_empty_accounts_get_nothing_from_a_new_lock() {
     accounts.holder_nft = other;
     env.call(accounts, args::Unlock {}, &buyer.key).unwrap();
 
-    // The minter's old account is in the way until they close it. Any other id is free.
-    assert!(env.mint_ram(&seller, 0, RAM, FUNDS).is_err());
-    env.mint_ram(&seller, 1, RAM, FUNDS).unwrap();
-    env.close_nft_account(&seller, &nft);
-    env.mint_ram(&seller, 0, RAM, FUNDS).unwrap();
-    env.burn_ram(&seller, 0, RAM, 0).unwrap();
-    env.wait(COOLDOWN);
+    assert!(env.is_gone(&nft));
     assert_eq!(env.balance(&nft_account(&buyer.pk(), &nft)), 0);
-    fails(env.unlock_with(&buyer, &nft), not_holder());
-    env.unlock(&seller, 0).unwrap();
+    fails(env.unlock_with(&buyer, &nft), NOT_INITIALIZED);
+    // The minter still has an account for it too. With it or without, the id is used up.
+    assert!(env.mint_ram(&seller, 0, RAM, FUNDS).is_err());
+    env.close_nft_account(&seller, &nft);
+    fails(
+        env.mint_ram(&seller, 0, RAM, FUNDS),
+        code(StakingError::BadLockId),
+    );
+    env.mint_ram(&seller, id_at(env.now(), 0), RAM, FUNDS)
+        .unwrap();
 }
 
 /// Its TINY stays locked for good, and nobody can get a second NFT. Other locks go on.

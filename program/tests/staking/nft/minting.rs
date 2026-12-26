@@ -26,6 +26,8 @@ fn a_mint_makes_one_nft_for_good() {
                 ExtensionType::MintCloseAuthority,
                 ExtensionType::MetadataPointer,
                 ExtensionType::TokenMetadata,
+                ExtensionType::GroupMemberPointer,
+                ExtensionType::TokenGroupMember,
             ]
         );
         let close = mint.get_extension::<MintCloseAuthority>().unwrap();
@@ -34,7 +36,10 @@ fn a_mint_makes_one_nft_for_good() {
         assert_eq!(Option::<Pubkey>::from(pointer.authority), None);
         assert_eq!(Option::from(pointer.metadata_address), Some(nft));
         let metadata = mint.get_variable_len_extension::<TokenMetadata>().unwrap();
-        assert_eq!(metadata.name, "RAM Lock");
+        // The site makes the same name, so the character between the two parts is this one.
+        let address = nft.to_string();
+        let (first, last) = (&address[..4], &address[address.len() - 4..]);
+        assert_eq!(metadata.name, format!("RAM Lock {first}\u{2026}{last}"));
         assert_eq!(metadata.symbol, "RAMLOCK");
         assert_eq!(
             metadata.uri,
@@ -43,6 +48,12 @@ fn a_mint_makes_one_nft_for_good() {
         assert_eq!(Option::from(metadata.update_authority), Some(config_key()));
         assert_eq!(metadata.mint, nft);
         assert!(metadata.additional_metadata.is_empty());
+        let pointer = mint.get_extension::<GroupMemberPointer>().unwrap();
+        assert_eq!(Option::<Pubkey>::from(pointer.authority), None);
+        assert_eq!(Option::from(pointer.member_address), Some(nft));
+        let member = mint.get_extension::<TokenGroupMember>().unwrap();
+        assert_eq!((member.mint, member.group), (nft, collection_key()));
+        assert_eq!(u64::from(member.member_number), 1);
         // It stays rent-free, with not a lamport too many.
         let rent = env
             .svm
@@ -55,7 +66,10 @@ fn a_mint_makes_one_nft_for_good() {
 fn the_lock_names_its_nft_and_minter() {
     let (env, seller, _, nft) = sale(Kind::Legacy);
     let lock = env.lock(&seller.pk(), 0);
-    assert_eq!((lock.nft, lock.minter, lock.id), (nft, seller.pk(), 0));
+    assert_eq!(
+        (lock.nft, lock.minter, lock.id),
+        (nft, seller.pk(), full_id(0))
+    );
 }
 
 /// The minter, the authority and the config PDA are all that could have some power left.

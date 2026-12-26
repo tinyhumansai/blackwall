@@ -8,10 +8,11 @@ use anchor_spl::{
 };
 
 use crate::{
+    checks::check_lock_id,
     curve,
     tokens::{issue_nft, pay_in},
-    Config, Lock, RamMinted, StakingError, CONFIG_SEED, LOCK_NFT_SEED, LOCK_SEED, RAM_SEED,
-    VAULT_SEED,
+    Config, Lock, RamMinted, StakingError, CONFIG_SEED, LOCK_COLLECTION_SEED, LOCK_NFT_SEED,
+    LOCK_SEED, RAM_SEED, VAULT_SEED,
 };
 
 /// The accounts of `mint_ram`.
@@ -28,8 +29,9 @@ pub struct MintRam<'info> {
     pub config: Box<Account<'info, Config>>,
     /// Created here: the mint of the lock's NFT, one for each owner and id. `init` refuses one
     /// that exists, so no mint ever adds to an open lock or replaces it. It has no freeze
-    /// authority, and two extensions: a pointer to metadata in the mint itself, which nobody
-    /// can move, and the right of the config to close it, which only `unlock` uses.
+    /// authority. Its extensions are pointers to the metadata and the membership in the mint
+    /// itself, which nobody can move, and the right of the config to close it, which only
+    /// `unlock` uses.
     #[account(
         init,
         payer = owner,
@@ -39,6 +41,7 @@ pub struct MintRam<'info> {
         mint::authority = config,
         mint::token_program = ram_token_program,
         extensions::metadata_pointer::metadata_address = nft_mint,
+        extensions::group_member_pointer::member_address = nft_mint,
         extensions::close_authority::authority = config,
     )]
     pub nft_mint: Box<InterfaceAccount<'info, Mint>>,
@@ -51,8 +54,8 @@ pub struct MintRam<'info> {
         bump,
     )]
     pub lock: Box<Account<'info, Lock>>,
-    /// Created here: the owner's associated token account, where the NFT goes. An old one is
-    /// refused, since someone may still be allowed to spend from it.
+    /// Created here: the owner's associated token account, where the NFT goes. There can't be
+    /// an old one, as this mint has never existed before.
     #[account(
         init,
         payer = owner,
@@ -61,6 +64,9 @@ pub struct MintRam<'info> {
         associated_token::token_program = ram_token_program,
     )]
     pub owner_nft: Box<InterfaceAccount<'info, TokenAccount>>,
+    /// The collection the NFT joins. Writable, because it counts its members.
+    #[account(mut, seeds = [LOCK_COLLECTION_SEED], bump)]
+    pub lock_collection: Box<InterfaceAccount<'info, Mint>>,
     /// The mint of TINY. The constraint makes `tiny_token_program` the one that owns it.
     #[account(mint::token_program = tiny_token_program)]
     pub tiny_mint: Box<InterfaceAccount<'info, Mint>>,
@@ -90,17 +96,18 @@ pub struct MintRam<'info> {
 
 /// Prices the RAM, opens the lock, takes the TINY, and mints the RAM and the NFT.
 ///
-/// - `id`: any number the owner has no lock under. After a lock closed, its number is free
-///   again once the owner has no token account left for the old NFT.
+/// - `id`: the time now in Unix seconds, times 2^32, plus any number below that. The owner must
+///   not have used it before.
 /// - `ram`: RAM to mint, in base units.
 /// - `max_tiny`: the most TINY to lock for all of it, in base units. Others can mint first
 ///   and raise the price, and this limits what that costs.
 ///
-/// Fails with `Paused`, `ZeroAmount`, `PastCurve` or `PriceMoved`, or with another program's
+/// Fails with `Paused`, `BadLockId`, `ZeroAmount`, `PastCurve` or `PriceMoved`, or with another program's
 /// error if the id is taken or the owner has too little TINY or SOL. Writes `RamMinted`.
 pub(crate) fn mint_ram(ctx: Context<MintRam>, id: u64, ram: u64, max_tiny: u64) -> Result<()> {
     let accounts = ctx.accounts;
     require!(!accounts.config.paused, StakingError::Paused);
+    check_lock_id(id, Clock::get()?.unix_timestamp)?;
     require!(ram > 0, StakingError::ZeroAmount);
     let tiny = curve::cost(accounts.ram_mint.supply, ram, accounts.config.target)?;
     require!(tiny <= max_tiny, StakingError::PriceMoved);
