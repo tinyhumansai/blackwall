@@ -172,6 +172,14 @@ func newLaunch(t *testing.T) launch {
 	l.p.program, l.p.ramSeed = program.PublicKey(), testSeed
 	l.p.ramMint = l.p.must(testSeed)
 	l.site.project = l.p
+	l.serve(t)
+	l.programs()
+	return l
+}
+
+// serve puts the program's addresses on the site.
+func (l launch) serve(t *testing.T) {
+	t.Helper()
 	l.answers["/llms.txt"] = &answer{200, "text/plain", "", l.p.program.String() + l.p.ramMint.String()}
 	owner := solana.PublicKey{1}
 	tx, err := solana.NewTransaction([]solana.Instruction{solana.NewInstruction(l.p.program,
@@ -180,10 +188,21 @@ func newLaunch(t *testing.T) launch {
 		t.Fatal(err)
 	}
 	l.answers["/api/withdraw"] = &answer{200, "application/json", "", `{"transaction":"` + tx.MustToBase64() + `"}`}
+}
 
-	config := l.p.config()
+// programs lets the chain do the instructions of our program, the interfaces' and the records'.
+func (l launch) programs() {
+	config, fake := l.p.config(), l.fake
 	fake.others = func(program solana.PublicKey, a solana.AccountMetaSlice, data []byte) {
-		if program != l.p.program {
+		switch program {
+		case metadata:
+			l.metadata(a, data)
+			return
+		case verifier:
+			l.recorded(a, data)
+			return
+		case l.p.program:
+		default:
 			return
 		}
 		switch data[0] {
@@ -204,7 +223,6 @@ func newLaunch(t *testing.T) launch {
 			fake.accounts[config].data[137-32] = data[8]
 		}
 	}
-	return l
 }
 
 func tokenData(mint, owner solana.PublicKey, amount uint64) []byte {
