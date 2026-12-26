@@ -130,7 +130,7 @@ func (w *work) onChain(ctx context.Context, do func(*work, context.Context) erro
 	w.out, w.builds.out, w.key, w.changes = out, out, key.PublicKey(), w.project.program
 	w.chain = &chain{
 		rpc: client, key: key, price: w.options.price, sending: w.send, out: out, note: w.journal.note,
-		confirm: func() error { return typeAddress(in, out, w.changes) },
+		confirm: func() error { return typeAddress(in, out, w.cluster, w.changes) },
 		poll:    2 * time.Second, resend: 10 * time.Second,
 	}
 	if w.cluster == "localnet" {

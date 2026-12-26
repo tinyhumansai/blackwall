@@ -33,6 +33,8 @@ type fakeChain struct {
 	genesis solana.Hash
 	address string
 	height  uint64
+	// slot goes up whenever someone asks for it. Programs are deployed in slot 7.
+	slot uint64
 	// others does the instructions of any other program.
 	others func(program solana.PublicKey, accounts solana.AccountMetaSlice, data []byte)
 }
@@ -92,6 +94,9 @@ func (f *fakeChain) do(method string, params []json.RawMessage) (int, any) {
 		var size uint64
 		_ = json.Unmarshal(params[0], &size)
 		return 0, rent(size)
+	case "getSlot":
+		f.slot++
+		return 0, f.slot
 	case "getBlockHeight":
 		return 0, f.height
 	case "getLatestBlockhash":

@@ -49,8 +49,8 @@ func readKey(path string) (solana.PrivateKey, error) {
 }
 
 // typeAddress makes a person type the program's address. Nothing is sent without that.
-func typeAddress(in io.Reader, out io.Writer, program solana.PublicKey) error {
-	fmt.Fprintf(out, "This sends to mainnet, for %s\nType that address to go on: ", program)
+func typeAddress(in io.Reader, out io.Writer, cluster string, program solana.PublicKey) error {
+	fmt.Fprintf(out, "This sends to %s, for %s\nType that address to go on: ", cluster, program)
 	if f, ok := out.(interface{ Flush() }); ok {
 		f.Flush()
 	}

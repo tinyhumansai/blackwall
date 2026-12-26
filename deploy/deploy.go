@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/programs/system"
+	"github.com/gagliardetto/solana-go/rpc"
 )
 
 var errClosed = errors.New("the program at this address was closed, and the loader never lets it be used again")
@@ -47,7 +49,31 @@ func deployProgram(ctx context.Context, c *chain, program solana.PrivateKey, fil
 	if err == nil && !there {
 		err = errors.New("the program isn't there yet: run the same command again")
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return waitForProgram(ctx, c, code)
+}
+
+// waitForProgram waits until the program can be called: not in the slot it was deployed in.
+func waitForProgram(ctx context.Context, c *chain, code solana.PublicKey) error {
+	holder, err := c.account(ctx, code)
+	if err != nil {
+		return err
+	}
+	if holder == nil || len(holder.Data.GetBinary()) < codeHeader {
+		return errClosed
+	}
+	deployed := binary.LittleEndian.Uint64(holder.Data.GetBinary()[4:])
+	for {
+		now, err := c.rpc.GetSlot(ctx, rpc.CommitmentConfirmed)
+		if err != nil || now >= deployed+2 {
+			return err
+		}
+		if err := sleep(ctx, c.poll); err != nil {
+			return err
+		}
+	}
 }
 
 // createProgram makes the program's own account. Not with CreateAccount: the address is

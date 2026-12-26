@@ -104,3 +104,11 @@ func TestAnIncompleteBufferIsNotDeployed(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A program can't be called in the slot it was deployed in.
+func TestDeployingEndsWhenTheProgramCanBeCalled(t *testing.T) {
+	_, fake, _ := deployed(t, testFile(3000))
+	if fake.slot < 9 {
+		t.Errorf("it went on in slot %d", fake.slot)
+	}
+}
