@@ -82,3 +82,22 @@ jobs:
           name: failing-inputs
           path: program/tests/deep/inputs
           if-no-files-found: ignore
+
+  deploy-tool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: deploy/go.mod
+          cache-dependency-path: deploy/go.sum
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet . && go vet -tags rehearsal .
+      - run: go test -race .

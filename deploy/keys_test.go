@@ -61,7 +61,7 @@ func TestAKeyIsNeverInTheError(t *testing.T) {
 func TestOnlyTheTypedAddressConfirms(t *testing.T) {
 	program := solana.MustPublicKeyFromBase58(testProgram)
 	var out bytes.Buffer
-	ask := func(typed string) error { return typeAddress(strings.NewReader(typed), &out, program) }
+	ask := func(typed string) error { return typeAddress(strings.NewReader(typed), &out, "localnet", program) }
 	for _, typed := range []string{testProgram + "\n", testProgram, "  " + testProgram + " \n"} {
 		if err := ask(typed); err != nil {
 			t.Errorf("%q: %v", typed, err)
@@ -74,5 +74,8 @@ func TestOnlyTheTypedAddressConfirms(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), testProgram) {
 		t.Error("it doesn't say what to type")
+	}
+	if !strings.Contains(out.String(), "localnet") || strings.Contains(out.String(), "mainnet") {
+		t.Error("it doesn't say where it sends")
 	}
 }

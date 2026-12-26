@@ -16,23 +16,16 @@ import (
 
 const testCommit = "0123456789abcdef0123456789abcdef01234567"
 
-// recording gives a launch's chain the program that keeps the records.
-func recording(l launch) solana.PublicKey {
-	address := recordAddress(l.key.PublicKey(), l.p.program)
-	l.fake.others = func(program solana.PublicKey, a solana.AccountMetaSlice, data []byte) {
-		if program != verifier {
-			return
-		}
-		body := append([]byte{206, 101, 194, 136, 135, 113, 115, 12}, a[2].PublicKey[:]...)
-		body = append(append(body, a[1].PublicKey[:]...), data[8:]...)
-		l.fake.accounts[a[0].PublicKey] = &fakeAccount{rent(200), verifier, append(body, 255)}
-	}
-	return address
+// recorded does what the program that keeps the records does.
+func (l launch) recorded(a solana.AccountMetaSlice, data []byte) {
+	body := append([]byte{206, 101, 194, 136, 135, 113, 115, 12}, a[2].PublicKey[:]...)
+	body = append(append(body, a[1].PublicKey[:]...), data[8:]...)
+	l.fake.accounts[a[0].PublicKey] = &fakeAccount{rent(200), verifier, append(body, 255)}
 }
 
 func TestTheRecordSaysHowToBuildIt(t *testing.T) {
 	l := newLaunch(t)
-	address := recording(l)
+	address := recordAddress(l.key.PublicKey(), l.p.program)
 	write := func(commit string) error {
 		return writeRecord(ctx, l.chain, l.p.program, "https://example.com/r", commit)
 	}
