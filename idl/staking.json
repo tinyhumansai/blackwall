@@ -429,7 +429,9 @@
         "Locks TINY at the curve's price, at most `max_tiny`, and mints `ram` and the NFT that",
         "holds the lock.",
         "",
-        "- `id`: any number the owner has no lock under.",
+        "- `id`: the time in Unix seconds, times 2^32, plus any number below 2^32. The time must",
+        "be within 30 minutes of the chain's clock when this runs, so whoever signs later than",
+        "that needs a new id. The owner must not have used the id before.",
         "- `ram`: RAM to mint, in base units.",
         "- `max_tiny`: the most TINY to lock for all of it, in base units."
       ],

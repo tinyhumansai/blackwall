@@ -3,21 +3,68 @@
 use super::*;
 use staking::instruction as args;
 
+/// What docs/ram.md tells callers to set for `mint_ram`. The default, 200,000, is too little for
+/// some of them.
+const MINT_LIMIT: u32 = 300_000;
+
+/// Finding an address takes 1,500 units for each bump that doesn't work, and how many don't is
+/// luck, of the wallet and the id. So this looks for bad luck instead of hoping to meet it.
 #[test]
-fn the_dearest_mint_fits_the_default_compute_budget() {
-    let mut most = 0;
+fn the_dearest_mint_fits_the_limit_we_tell_callers_to_set() {
     for kind in BOTH {
         let mut env = Env::ready(kind);
         env.minter(TARGET / 2 * 3 - 20);
-        // The cost of finding the lock's address differs between wallets.
-        for _ in 0..20 {
-            let user = env.user();
-            let meta = env.mint_ram(&user, 0, 1, FUNDS).unwrap();
-            most = most.max(meta.compute_units_consumed);
-        }
+        let user = env.user();
+        let (misses, id) = (0..20_000)
+            .map(|number| id_at(START, number))
+            .map(|id| (misses(&user.pk(), id), id))
+            .max()
+            .unwrap();
+        let args = args::MintRam {
+            id,
+            ram: 1,
+            max_tiny: FUNDS,
+        };
+        let mint = instruction(env.mint_ram_accounts(&user, id), args);
+        let used = env
+            .send(&[limit(MINT_LIMIT), mint], &[&user.key])
+            .unwrap()
+            .compute_units_consumed;
+        println!("mint_ram near 150%, {misses} bumps that don't work: {used} compute units");
+        assert!(used < u64::from(MINT_LIMIT), "{used}");
     }
-    println!("mint_ram near 150%: {most} compute units");
-    assert!(most < 200_000, "{most}");
+}
+
+/// How many bumps don't work for the three addresses that a mint creates.
+fn misses(minter: &Pubkey, id: u64) -> u32 {
+    let find = |seeds: &[&[u8]], program: &Pubkey| Pubkey::find_program_address(seeds, program);
+    let (nft, first) = find(
+        &[staking::LOCK_NFT_SEED, minter.as_ref(), &id.to_le_bytes()],
+        &staking::ID,
+    );
+    let (_, second) = find(&[staking::LOCK_SEED, nft.as_ref()], &staking::ID);
+    let holder = [minter.as_ref(), spl_token_2022::ID.as_ref(), nft.as_ref()];
+    let (_, third) = find(&holder, &ATA);
+    [first, second, third]
+        .iter()
+        .map(|bump| u32::from(u8::MAX - bump))
+        .sum()
+}
+
+/// The instruction that sets a transaction's compute limit.
+fn limit(units: u32) -> Instruction {
+    budget(&[&[2], &units.to_le_bytes()[..]].concat())
+}
+
+/// An instruction of the compute budget program.
+fn budget(data: &[u8]) -> Instruction {
+    Instruction {
+        program_id: "ComputeBudget111111111111111111111111111111"
+            .parse()
+            .unwrap(),
+        accounts: vec![],
+        data: data.to_vec(),
+    }
 }
 
 /// A transaction holds 1232 bytes. The site also makes a RAM account and sets the compute
@@ -35,14 +82,7 @@ fn a_mint_leaves_room_in_its_transaction() {
     let bytes = size(&user, std::slice::from_ref(&ix));
     println!("mint_ram alone: {bytes} bytes");
     let account = open_nft_ix(&user.pk(), &user.pk(), &ram_key());
-    let budget = |data: &[u8]| Instruction {
-        program_id: "ComputeBudget111111111111111111111111111111"
-            .parse()
-            .unwrap(),
-        accounts: vec![],
-        data: data.to_vec(),
-    };
-    let bytes = size(&user, &[budget(&[2; 5]), budget(&[3; 9]), account, ix]);
+    let bytes = size(&user, &[limit(MINT_LIMIT), budget(&[3; 9]), account, ix]);
     println!("mint_ram with all around it: {bytes} bytes");
     assert!(bytes <= 1232, "{bytes}");
 }

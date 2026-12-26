@@ -1,12 +1,12 @@
 # RAM: the program's design
 
 What `program/` does with RAM, precisely enough to build and audit.
-On mainnet, but not open and not audited.
+It has had no outside audit.
 
 RAM is what earns inference. It follows DIEM on Base: lock a token on a curve to mint it,
 burn it to open the lock, stake it to use it. Each lock is held as an NFT, so it can be
-sent or sold. The program is on mainnet, initialised and paused, with 0.01009 RAM that we
-minted as a test. So it has accounts, and a change to their layouts needs a migration.
+sent or sold. The program is on mainnet and has accounts there, so a change to their layouts
+needs a migration.
 
 ## Flow
 
@@ -52,8 +52,14 @@ and the other 32 are the minter's own. `mint_ram` compares that time with the ch
 refuses it more than 30 minutes away on either side (`BadLockId`). A lock closes only in
 `unlock`, at least 25 hours after a burn that came after its mint, so by then its id is
 refused for good. The addresses of a lock and its NFT come from the id, so an emptied lock's
-address never holds another one. Callers should take the time from the chain's `Clock`. The
-format ends in February 2106: after that nobody can mint, but `stake`, `unstake`, `withdraw`,
+address never holds another one. Callers should take the time from the chain's `Clock`.
+
+The id is part of what the minter signs, and the clock is read when the transaction runs. So a
+mint that runs more than 30 minutes after its id was made is refused, whoever signed it. That
+can happen to a multisig whose approvals are slow: it then needs a new id, with it new
+addresses for the lock and the NFT, and so new signatures. Nothing is lost but the wait.
+
+The format ends in February 2106: after that nobody can mint, but `stake`, `unstake`, `withdraw`,
 `burn_ram` and `unlock` go on working.
 
 **Compared with DIEM.** The same: the price of minting, the debt, what a burn frees, the
@@ -128,6 +134,11 @@ against that one file.
 refused (`PastCurve`). The rate there is already 854 times the base, and it bounds the
 arithmetic: `b <= 1.5 * ONE`, so nothing above overflows `u128` for a target the cap
 allows. The bound is checked before the arithmetic, not after.
+
+**What a mint costs to run.** Set a compute limit of 300,000 units for `mint_ram`. It grows
+along the curve, and with the luck of the addresses: each bump that doesn't work costs 1,500
+more. Most mints take less than the default of 200,000, but not all of them do, and one that
+runs out fails. If the transaction does other things too, add what those need.
 
 ## Target
 
@@ -264,6 +275,9 @@ as a little-endian `u32`, then the bytes.
     stop a burn, an unlock or a sale.
 
 ## What the authority can do
+
+Today the deployer's key is both the authority and the upgrade authority: one key, not a
+multisig.
 
 It can pause, set the cooldown within its bounds for later exits, move the target as
 above, point the RAM mint's metadata at another page of our site, and hand the role over. A stolen authority could hand itself over for good; only
