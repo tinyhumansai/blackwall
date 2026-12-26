@@ -49,6 +49,12 @@ func (b builds) run(ctx context.Context) error {
 		fmt.Fprintf(b.out, "  built already: %d bytes, hash %s\n", len(file), codeHash(file))
 		return nil
 	}
+	// Its commands run in different folders, where a relative path means something else.
+	repo, err := filepath.Abs(b.repo)
+	if err != nil {
+		return err
+	}
+	b.repo = repo
 	version, err := b.command(ctx, "", io.Discard, "solana-verify", "--version")
 	if err != nil {
 		return fmt.Errorf("solana-verify: %w", err)

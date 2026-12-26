@@ -77,6 +77,22 @@ func TestTheSameFileTwiceIsKept(t *testing.T) {
 	}
 }
 
+func TestARelativeRepositoryIsBuiltInItsOwnFolder(t *testing.T) {
+	repo, commit := committed(t)
+	tools(t, elf("3"), "exit 0")
+	inside := filepath.Join(repo, "deploy")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(inside)
+	if err := (builds{repo: "..", from: repo, commit: commit, out: &bytes.Buffer{}}).run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "target", "verified", commit, "staking.so")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestABuildThatCannotBeTrustedIsNotKept(t *testing.T) {
 	for name, c := range map[string]struct{ verify, cargo, says string }{
 		"different each time": {elf("3") + `echo $$ >> target/deploy/staking.so`, "exit 0", "differ"},
