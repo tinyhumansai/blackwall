@@ -20,6 +20,8 @@ mod constants;
 mod env;
 mod keys;
 mod mints;
+#[cfg(coverage)]
+mod native;
 mod nfts;
 mod outcome;
 mod rng;

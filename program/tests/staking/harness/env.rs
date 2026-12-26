@@ -46,6 +46,8 @@ impl Env {
         data.data[12] = 1;
         data.data[13..45].copy_from_slice(deployer.pubkey().as_ref());
         svm.set_account(data_key, data).unwrap();
+        #[cfg(coverage)]
+        native::install(&mut svm);
 
         let mut clock: Clock = svm.get_sysvar();
         clock.unix_timestamp = START;
