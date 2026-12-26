@@ -25,11 +25,23 @@ pub fn withdraw_waits_and_pays_what_is_pending() {
     cvlr_assume!(vault.key != paid.key);
     let (pending, unlock_at) = (old.position.pending, old.position.unlock_at);
     let staked = old.position.staked;
-    let before = (spl_token_account_get_amount(&vault), spl_token_account_get_amount(&paid));
+    let before = (
+        spl_token_account_get_amount(&vault),
+        spl_token_account_get_amount(&paid),
+    );
 
-    staking::withdraw(Context::new(&crate::ID, lend(accounts), &[], WithdrawBumps::default())).unwrap();
+    staking::withdraw(Context::new(
+        &crate::ID,
+        lend(accounts),
+        &[],
+        WithdrawBumps::default(),
+    ))
+    .unwrap();
 
-    let after = (spl_token_account_get_amount(&vault), spl_token_account_get_amount(&paid));
+    let after = (
+        spl_token_account_get_amount(&vault),
+        spl_token_account_get_amount(&paid),
+    );
     cvlr_assert!(pending > 0);
     cvlr_assert!(Clock::get().unwrap().unix_timestamp >= unlock_at);
     cvlr_assert!(before.0 - after.0 == pending);

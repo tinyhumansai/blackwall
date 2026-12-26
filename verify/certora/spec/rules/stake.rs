@@ -21,8 +21,11 @@ pub fn unstake_moves_the_total_and_starts_the_wait() {
     let cooldown = old.config.cooldown_secs;
     let amount: u64 = nondet();
 
-    staking::unstake(Context::new(&crate::ID, lend(accounts), &[], UnstakeBumps::default()), amount)
-        .unwrap();
+    staking::unstake(
+        Context::new(&crate::ID, lend(accounts), &[], UnstakeBumps::default()),
+        amount,
+    )
+    .unwrap();
 
     let (position, config) = (&now(accounts).position, &now(accounts).config);
     let now = Clock::get().unwrap().unix_timestamp;
@@ -31,9 +34,13 @@ pub fn unstake_moves_the_total_and_starts_the_wait() {
     cvlr_assert!(position.pending - pending == amount);
     cvlr_assert!(total - config.total_staked == amount);
     // `ClaimFirst`: nothing that was ready is locked again.
-    cvlr_assert!(pending == 0 || now < unlock_at);
+    if pending > 0 {
+        cvlr_assert!(now < unlock_at);
+    }
     cvlr_assert!(position.unlock_at == now + cooldown);
-    cvlr_assert!(position.staked == 0 || position.staked >= crate::MIN_STAKE);
+    if position.staked > 0 {
+        cvlr_assert!(position.staked >= crate::MIN_STAKE);
+    }
 }
 
 #[rule]
@@ -57,8 +64,11 @@ pub fn stake_moves_the_total_and_fills_the_vault() {
     let before = spl_token_account_get_amount(&vault);
     let amount: u64 = nondet();
 
-    staking::stake(Context::new(&crate::ID, lend(accounts), &[], StakeBumps::default()), amount)
-        .unwrap();
+    staking::stake(
+        Context::new(&crate::ID, lend(accounts), &[], StakeBumps::default()),
+        amount,
+    )
+    .unwrap();
 
     let (position, config) = (&now(accounts).position, &now(accounts).config);
     cvlr_assert!(!config.paused);
