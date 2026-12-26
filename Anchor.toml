@@ -9,10 +9,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-staking = "BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY"
+staking = "b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5"
 
 [programs.devnet]
-staking = "BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY"
+staking = "b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5"
 
 [provider]
 cluster = "localnet"

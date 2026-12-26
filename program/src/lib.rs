@@ -46,7 +46,7 @@ pub use events::*;
 pub use instructions::*;
 pub use state::*;
 
-declare_id!("BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY");
+declare_id!("b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5");
 
 /// The instructions, in the order the spec explains them: setting up, what the authority
 /// can do, locking TINY for RAM, and staking it.

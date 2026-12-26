@@ -11,8 +11,8 @@ minting and staking are open. The design is specified in [`docs/ram.md`](docs/ra
 
 | | Address |
 | --- | --- |
-| Program | [`BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY`](https://explorer.solana.com/address/BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY) |
-| RAM mint | `BLKZ7mAXfXZ8MPwejngAPgDLrAsdDWCKqt93JTFRRRAM` |
+| Program | [`b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5`](https://explorer.solana.com/address/b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5) |
+| RAM mint | `ramM97eWk3mZN8RQFA3w2fQzfa6YSJrXG4uJSf1Yram` |
 
 ## Layout
 

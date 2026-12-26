@@ -10,12 +10,12 @@ pub const CONFIG_SEED: &[u8] = b"config";
 /// Seed of the TINY vault. It holds what is locked and what is cooling down.
 pub const VAULT_SEED: &[u8] = b"vault";
 /// Seed of the RAM mint. The odd ending has no meaning of its own: it was searched for, so
-/// that the mint's address is `BLKZ7mAXfXZ8MPwejngAPgDLrAsdDWCKqt93JTFRRRAM`. That takes no
+/// that the mint's address is `ramM97eWk3mZN8RQFA3w2fQzfa6YSJrXG4uJSf1Yram`. That takes no
 /// secret, and leaves none behind. The address is derived from the program's, so no private
 /// key for the token exists, and only this program can sign for it.
 ///
 /// Another program id or seed gives another address.
-pub const RAM_SEED: &[u8] = b"ram-1DKm29G11";
+pub const RAM_SEED: &[u8] = b"ram-1g6QKfdsP";
 /// Seed of the RAM vault. It holds what is staked and what is cooling down.
 pub const RAM_VAULT_SEED: &[u8] = b"ram_vault";
 /// First seed of a `Position`, before the owner's and the agent's address.

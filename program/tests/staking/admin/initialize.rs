@@ -6,8 +6,8 @@ use super::*;
 /// the same ones.
 #[test]
 fn the_program_and_the_ram_mint_are_at_their_published_addresses() {
-    let program = "BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY";
-    let ram_mint = "BLKZ7mAXfXZ8MPwejngAPgDLrAsdDWCKqt93JTFRRRAM";
+    let program = "b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5";
+    let ram_mint = "ramM97eWk3mZN8RQFA3w2fQzfa6YSJrXG4uJSf1Yram";
     assert_eq!(staking::ID.to_string(), program);
     assert_eq!(ram_key().to_string(), ram_mint);
     // And that is where `initialize` puts it.

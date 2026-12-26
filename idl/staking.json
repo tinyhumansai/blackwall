@@ -1,5 +1,5 @@
 {
-  "address": "BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY",
+  "address": "b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5",
   "metadata": {
     "name": "staking",
     "version": "0.1.0",
@@ -166,14 +166,14 @@
                   109,
                   45,
                   49,
-                  68,
+                  103,
+                  54,
+                  81,
                   75,
-                  109,
-                  50,
-                  57,
-                  71,
-                  49,
-                  49
+                  102,
+                  100,
+                  115,
+                  80
                 ]
               }
             ]
@@ -304,14 +304,14 @@
                   109,
                   45,
                   49,
-                  68,
+                  103,
+                  54,
+                  81,
                   75,
-                  109,
-                  50,
-                  57,
-                  71,
-                  49,
-                  49
+                  102,
+                  100,
+                  115,
+                  80
                 ]
               }
             ]
@@ -381,7 +381,7 @@
             "This program. The constraint finds its real program data account, so that nobody can",
             "pass one from a program of their own."
           ],
-          "address": "BLACKXmWPxZR4pj3Rr7sj7ingdpTTsm3xpELzX2RadwY"
+          "address": "b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5"
         },
         {
           "name": "program_data",
@@ -683,14 +683,14 @@
                   109,
                   45,
                   49,
-                  68,
+                  103,
+                  54,
+                  81,
                   75,
-                  109,
-                  50,
-                  57,
-                  71,
-                  49,
-                  49
+                  102,
+                  100,
+                  115,
+                  80
                 ]
               }
             ]
@@ -994,14 +994,14 @@
                   109,
                   45,
                   49,
-                  68,
+                  103,
+                  54,
+                  81,
                   75,
-                  109,
-                  50,
-                  57,
-                  71,
-                  49,
-                  49
+                  102,
+                  100,
+                  115,
+                  80
                 ]
               }
             ]
@@ -1204,14 +1204,14 @@
                   109,
                   45,
                   49,
-                  68,
+                  103,
+                  54,
+                  81,
                   75,
-                  109,
-                  50,
-                  57,
-                  71,
-                  49,
-                  49
+                  102,
+                  100,
+                  115,
+                  80
                 ]
               }
             ]
@@ -1600,14 +1600,14 @@
                   109,
                   45,
                   49,
-                  68,
+                  103,
+                  54,
+                  81,
                   75,
-                  109,
-                  50,
-                  57,
-                  71,
-                  49,
-                  49
+                  102,
+                  100,
+                  115,
+                  80
                 ]
               }
             ]
