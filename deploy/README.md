@@ -58,7 +58,7 @@ the real cluster for its rent, and refuses if the wallet has too little for all 
 
 | Step | SOL |
 | --- | --- |
-| `deploy` | 3.863, nearly all of it rent for the 554 KB program. A paused upload has paid 3.859 of it |
+| `deploy` | 3.863, nearly all of it rent for the 554 KB program. An upload that stops has paid 3.86 of it already, and the next run uses that |
 | `initialize` | 0.014 |
 | `publish` | 0.059 |
 | `open` | 0.00001 |
