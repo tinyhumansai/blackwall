@@ -521,12 +521,16 @@ function showLaunch(
   name: string,
   symbol: string,
   buy: Amount,
-  feeBps: Amount
+  feeBps: Amount,
+  links: Record<string, string>
 ) {
   show(
     `create the coin ${name} (${symbol}) at ${mint}`,
     `with you as its creator, for a fee of ${feeBps} bps` +
-      (feeBps ? "" : " (pump.fun's schedule)")
+      (feeBps ? "" : " (pump.fun's schedule)"),
+    ...Object.entries(links).map(
+      ([kind, link]) => `publish this ${kind}: ${link}`
+    )
   )
   if (buy) {
     const least = parts(txs[1]).at(-1)!.data.readBigUInt64LE(16)
@@ -664,22 +668,46 @@ async function preview(signed: string[]) {
   return true
 }
 
+/** An https address with a host, and nothing that could hide in a terminal. */
+const LINK = /^https:\/\/([a-z0-9-]+\.)+[a-z0-9-]+([/?#][!-~]*)?$/
+
 /** With `dryRun` it sends nothing, and says whether creating the coin would work. */
 export async function launch(
   name: string,
   symbol: string,
   description: string,
   image: string,
-  options: { buyTiny?: Amount; creatorFeeBps?: Amount; dryRun?: boolean } = {}
+  options: {
+    buyTiny?: Amount
+    creatorFeeBps?: Amount
+    dryRun?: boolean
+    website?: string
+    twitter?: string
+    telegram?: string
+  } = {}
 ) {
   const { buyTiny = 0, creatorFeeBps = 0, dryRun = false } = options
+  const { website = "", twitter = "", telegram = "" } = options
+  const links = Object.fromEntries(
+    Object.entries({ website, twitter, telegram }).filter(([, link]) => link)
+  )
   const out = await api("/api/launches", {
     ...{ payer: ME, agent: ME, name, symbol, description, image },
     ...{ creatorFeeBps: Number(creatorFeeBps), buyTiny: String(buyTiny) },
+    ...links,
   })
   const txs: Transaction[] = out.transactions.map(decode)
   checkLaunch(txs, out.mint, name, symbol, buyTiny, creatorFeeBps)
-  showLaunch(txs, out.mint, name, symbol, buyTiny, creatorFeeBps)
+  // The server makes "@name" an address, and answers with what it publishes.
+  for (const kind in links) {
+    const link = out[kind]
+    need(
+      typeof link === "string" && LINK.test(link),
+      `the server did not take your ${kind}`
+    )
+    links[kind] = link
+  }
+  showLaunch(txs, out.mint, name, symbol, buyTiny, creatorFeeBps, links)
   const signed = txs.map((tx) => b64(sign(tx)))
   if (dryRun) return preview(signed)
   // Saved first, so that a crash or a timeout never needs a second launch.
@@ -880,12 +908,15 @@ const COMMANDS: Record<string, Command> = {
   launch: {
     about: "Launch a coin. Public, and cannot be undone",
     needs: ["name", "symbol", "description", "image", "buy-tiny"],
-    may: ["creator-fee-bps", "dry-run"],
+    may: ["creator-fee-bps", "dry-run", "website", "twitter", "telegram"],
     run: (f) =>
       launch(f.name, f.symbol, f.description, f.image, {
         buyTiny: f["buy-tiny"],
         creatorFeeBps: f["creator-fee-bps"],
         dryRun: f["dry-run"],
+        website: f.website,
+        twitter: f.twitter,
+        telegram: f.telegram,
       }),
   },
   submit: {
