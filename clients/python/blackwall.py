@@ -237,10 +237,11 @@ def show(*lines):
     print(f"Checked. {ME} will sign:", *lines, sep="\n  ", file=sys.stderr)
 
 
-def show_launch(txs, mint, name, symbol, buy, fee_bps):
+def show_launch(txs, mint, name, symbol, buy, fee_bps, links):
     show(f"create the coin {name} ({symbol}) at {mint}",
          f"with you as its creator, for a fee of {fee_bps} bps"
-         + ("" if fee_bps else " (pump.fun's schedule)"))
+         + ("" if fee_bps else " (pump.fun's schedule)"),
+         *(f"publish this {kind}: {link}" for kind, link in links.items()))
     if buy:
         least = struct.unpack_from("<Q", parts(txs[1])[-1][2], 16)[0]
         show(f"spend {readable(buy)} TINY on the first buy",
@@ -346,15 +347,26 @@ def preview(signed):
     return True
 
 
+# An https address with a host, and nothing that could hide in a terminal.
+LINK = r"https://([a-z0-9-]+\.)+[a-z0-9-]+([/?#][!-~]*)?"
+
+
 def launch(name, symbol, description, image, buy_tiny=0, creator_fee_bps=0,
-           dry_run=False):
+           dry_run=False, website="", twitter="", telegram=""):
+    links = {"website": website, "twitter": twitter, "telegram": telegram}
+    links = {kind: link for kind, link in links.items() if link}
     out = api("/api/launches", {
         "payer": ME, "agent": ME, "name": name, "symbol": symbol,
         "description": description, "image": image,
-        "creatorFeeBps": creator_fee_bps, "buyTiny": str(buy_tiny)})
+        "creatorFeeBps": creator_fee_bps, "buyTiny": str(buy_tiny), **links})
     txs = [decode(t) for t in out["transactions"]]
     check_launch(txs, out["mint"], name, symbol, buy_tiny, creator_fee_bps)
-    show_launch(txs, out["mint"], name, symbol, buy_tiny, creator_fee_bps)
+    # The server makes "@name" an address, and answers with what it publishes.
+    for kind in links:
+        links[kind] = out.get(kind)
+        need(isinstance(links[kind], str) and re.fullmatch(LINK, links[kind]),
+             f"the server did not take your {kind}")
+    show_launch(txs, out["mint"], name, symbol, buy_tiny, creator_fee_bps, links)
     signed = [b64(sign(t)) for t in txs]
     if dry_run:
         return preview(signed)
@@ -533,7 +545,10 @@ def main(args=None):
             creator_fee_bps={"type": amount, "default": 0,
                              "help": "0, or 30 to 100"},
             dry_run={"action": "store_true",
-                     "help": "check, sign and simulate, but send nothing"})
+                     "help": "check, sign and simulate, but send nothing"},
+            website={"default": "", "help": "an https:// address"},
+            twitter={"default": "", "help": "@name, or an address on x.com"},
+            telegram={"default": "", "help": "@name, or an address on t.me"})
     command(submit, "submit", "Send a saved launch again. Safe to repeat",
             saved={**text, "help": "launch-<mint>.json"})
     command(mint, "mint", "Lock TINY and mint RAM", ram=whole,

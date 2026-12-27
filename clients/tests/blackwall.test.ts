@@ -5,8 +5,9 @@
  *     node --test tests/*.test.ts
  */
 import assert from "node:assert/strict"
-import { verify } from "node:crypto"
+import crypto, { verify } from "node:crypto"
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, test } from "node:test"
@@ -297,6 +298,74 @@ test("a launch is saved first, and sent again until there is an answer", () =>
     await assert.rejects(bw.submit(saved), /409 .*expired/)
     answers[url] = nothing
     await assert.rejects(bw.submit(saved), /Do not launch again/)
+  }))
+
+const LINKS = {
+  website: "https://example.com",
+  twitter: "https://x.com/bot",
+  telegram: "https://t.me/bot_chat",
+}
+
+test("links are sent, and shown as the server will publish them", () =>
+  inFolder(async () => {
+    answers = {
+      "api/launches": { ...launched(), ...LINKS },
+      getBalance: { value: 10_000_000 },
+      simulateTransaction: {
+        value: { err: null, accounts: [{ lamports: 6_000_000 }] },
+      },
+    }
+    const args = ["launch", ...FLAGS, ...fees, "--dry-run"]
+    args.push("--website", "example.com", "--twitter", "@bot")
+    args.push("--telegram", "t.me/bot_chat")
+    assert.equal(await bw.main(args), 0, printed.err)
+    for (const [name, link] of Object.entries(LINKS))
+      assert.ok(printed.err.includes(`\n  publish this ${name}: ${link}\n`))
+    const { website, twitter, telegram } = sent[0].body
+    assert.deepEqual(
+      [website, twitter, telegram],
+      ["example.com", "@bot", "t.me/bot_chat"]
+    )
+  }))
+
+test("nothing is signed when the server drops or spoils a link", (t) =>
+  inFolder(async () => {
+    const signer = t.mock.method(crypto, "sign")
+    syncBuiltinESMExports() // the client's own import is the mock now
+    t.after(() => {
+      signer.mock.restore()
+      syncBuiltinESMExports()
+    })
+    bw.sign(launched().transactions.map(bw.decode)[0])
+    assert.equal(signer.mock.callCount(), 1, "signing would be seen")
+    for (const answer of [
+      {},
+      { twitter: null },
+      { twitter: "http://x.com/bot" },
+      { twitter: "https://x.com/bot\x1b[2J" },
+      { twitter: "https://x.com/bot\n" },
+      { twitter: 1 },
+      { twitter: "https:///" },
+      { twitter: "https://#bot" },
+      { twitter: "https://?.com" },
+      { twitter: "https://a@x.com/bot" },
+      { twitter: ["https://x.com/bot"] },
+    ]) {
+      sent = []
+      printed = { out: "", err: "" }
+      answers = { "api/launches": { ...launched(), ...answer } }
+      const args = ["launch", ...FLAGS, ...fees, "--twitter", "@bot"]
+      assert.equal(await bw.main(args), 1)
+      assert.equal(printed.out, "")
+      assert.match(
+        printed.err,
+        /Do not sign: the server did not take your twitter/
+      )
+      assert.doesNotMatch(printed.err, /Checked\./)
+      assert.equal(signer.mock.callCount(), 1)
+      assert.deepEqual(names(), ["api/launches"])
+    }
+    assert.deepEqual(readdirSync("."), [])
   }))
 
 test("a launch that differs is not signed", () =>

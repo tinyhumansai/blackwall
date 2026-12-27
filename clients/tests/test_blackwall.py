@@ -258,6 +258,45 @@ class Blackwall(unittest.TestCase):
         net.answers[url] = Answer("", 503)
         self.assertRaisesRegex(RuntimeError, "Do not launch again", bw.submit, saved)
 
+    LINKS = {"website": "https://example.com", "twitter": "https://x.com/bot",
+             "telegram": "https://t.me/bot_chat"}
+
+    def test_links_are_sent_and_shown_as_the_server_will_publish_them(self):
+        self.folder()
+        net = self.launched(getBalance={"value": 10_000_000}, simulateTransaction={
+            "value": {"err": None, "accounts": [{"lamports": 6_000_000}]}})
+        net.answers["api/launches"].update(self.LINKS)
+        code, _, err = self.run_cli(
+            "launch", *self.LAUNCHED, "--buy-tiny", "1500000",
+            "--creator-fee-bps", "50", "--dry-run", "--website", "example.com",
+            "--twitter", "@bot", "--telegram", "t.me/bot_chat")
+        self.assertEqual(code, 0, err)
+        for name, link in self.LINKS.items():
+            self.assertIn(f"\n  publish this {name}: {link}\n", err)
+        asked = net.sent[0][1]
+        self.assertEqual([asked[name] for name in self.LINKS],
+                         ["example.com", "@bot", "t.me/bot_chat"])
+
+    def test_nothing_is_signed_when_the_server_drops_or_spoils_a_link(self):
+        self.folder()
+        for answer in ({}, {"twitter": None}, {"twitter": "http://x.com/bot"},
+                       {"twitter": "https://x.com/bot\x1b[2J"},
+                       {"twitter": "https://x.com/bot\n"}, {"twitter": 1},
+                       {"twitter": "https:///"}, {"twitter": "https://#bot"},
+                       {"twitter": "https://?.com"}, {"twitter": "https://a@x.com/bot"},
+                       {"twitter": ["https://x.com/bot"]}):
+            net = self.launched()
+            net.answers["api/launches"].update(answer)
+            with mock.patch.object(bw, "sign", wraps=bw.sign) as sign:
+                code, out, err = self.run_cli(
+                    "launch", *self.LAUNCHED, "--buy-tiny", "1500000",
+                    "--creator-fee-bps", "50", "--twitter", "@bot")
+            sign.assert_not_called()
+            self.assertEqual((code, out, net.names()), (1, "", ["api/launches"]))
+            self.assertIn("Do not sign: the server did not take your twitter", err)
+            self.assertNotIn("Checked.", err)
+        self.assertEqual(os.listdir(), [])
+
     def test_launch_that_differs_is_not_signed(self):
         self.folder()
         net = self.launched()
