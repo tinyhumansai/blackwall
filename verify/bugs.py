@@ -42,6 +42,7 @@ BUGS = {
     "mint-charges-less": (MINT, "        &accounts.owner,\n        tiny,", "        &accounts.owner,\n        tiny - 1,"),
     "mint-too-much-ram": (MINT, "        ),\n        ram,\n", "        ),\n        ram + 1,\n"),
     "mint-old-price": (MINT, "curve::cost(accounts.ram_mint.supply, ram,", "curve::cost(accounts.config.total_staked, ram,"),
+    "mint-takes-the-settings-sol": (MINT, "    issue_ram(accounts, ram)?;\n", "    accounts.config.sub_lamports(1)?;\n    accounts.lock.add_lamports(1)?;\n    issue_ram(accounts, ram)?;\n"),
     "mint-any-tiny": (MINT, ", has_one = tiny_mint", ""),
     "mint-any-vault": (MINT, TINY_VAULT, ""),
     "mint-any-ram-mint": (MINT, RAM_MINT, ""),
@@ -156,6 +157,7 @@ BUGS = {
     # Time, to the second.
     "ready-a-second-late": (WAITING, "Clock::get()?.unix_timestamp >= unlock_at", "Clock::get()?.unix_timestamp > unlock_at"),
     "claim-first-a-second-late": (WAITING, "Clock::get()?.unix_timestamp < unlock_at", "Clock::get()?.unix_timestamp <= unlock_at"),
+    "claim-first-a-second-early": (WAITING, "Clock::get()?.unix_timestamp < unlock_at", "Clock::get()?.unix_timestamp < unlock_at - 1"),
     # The authority and its limits.
     "cooldown-any": (ADMIN + "set_cooldown.rs", "check_cooldown(cooldown_secs)?;", ""),
     "cooldown-any-at-first": (INIT, "check_cooldown(cooldown_secs)?;", ""),
@@ -170,6 +172,8 @@ BUGS = {
     "target-no-interval-after-pause": (ADMIN + "set_paused.rs", "config.paused && !paused", "false"),
     "target-by-anyone": (ADMIN + "set_target.rs", "        has_one = authority,\n", ""),
     "target-any-tiny-mint": (ADMIN + "set_target.rs", "        has_one = tiny_mint,\n", ""),
+    "settings-by-anyone": (ADMIN + "mod.rs", "has_one = authority", ""),
+    "propose-gives-it-away": (ADMIN + "authority.rs", "config.pending_authority = Some(new_authority);", "config.authority = new_authority;"),
     "accept-by-anyone": (ADMIN + "authority.rs", "config.pending_authority == Some(new_authority)", "config.pending_authority.is_some() || new_authority != config.authority"),
     "accept-stays-open": (ADMIN + "authority.rs", "config.pending_authority = None;", ""),
     # initialize.

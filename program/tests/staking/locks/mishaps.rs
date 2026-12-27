@@ -132,3 +132,28 @@ fn donations_change_nothing() {
     env.burn_ram(&user, 0, 19 * RAM, 0).unwrap();
     assert_eq!(env.lock(&user.pk(), 0).pending, locked * 19 / 20);
 }
+
+/// Token-2022 looks at the delegate before the owner. So who names themselves the delegate can
+/// spend only that amount from the account, until they take it back.
+#[test]
+fn a_holder_who_is_their_own_delegate_can_burn_after_revoking_it() {
+    let mut env = Env::ready(Kind::Token2022);
+    let user = env.minter(5 * RAM);
+    let program = spl_token_2022::ID;
+    let approve = token_ix::approve(&program, &user.ram, &user.pk(), &user.pk(), &[], RAM);
+    env.send(&[approve.unwrap()], &[&user.key]).unwrap();
+
+    assert!(env.burn_ram(&user, 0, RAM + 1, 0).is_err());
+    assert_eq!(env.lock(&user.pk(), 0).minted, 5 * RAM);
+    env.burn_ram(&user, 0, RAM, 0).unwrap();
+
+    let approve = token_ix::approve(&program, &user.ram, &user.pk(), &user.pk(), &[], 1);
+    env.send(&[approve.unwrap()], &[&user.key]).unwrap();
+    assert!(env.burn_ram(&user, 0, 4 * RAM, 0).is_err());
+    let revoke = token_ix::revoke(&program, &user.ram, &user.pk(), &[]);
+    env.send(&[revoke.unwrap()], &[&user.key]).unwrap();
+    env.burn_ram(&user, 0, 4 * RAM, 0).unwrap();
+    env.wait(COOLDOWN);
+    env.unlock(&user, 0).unwrap();
+    assert_eq!(env.balance(&user.tiny), FUNDS);
+}
