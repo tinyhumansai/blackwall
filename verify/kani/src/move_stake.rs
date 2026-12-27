@@ -251,8 +251,11 @@ proof! {
         if let Some(it) = a_move() {
             // Never for more than before, on any day.
             assert!(it.counts[0] <= it.counted[0]);
-            // What waited goes down by no more than what left.
-            assert!(it.gone || it.waits[0] >= it.waited[0] - it.amount);
+            // What waits there goes down by exactly what left, and not below nothing. So what
+            // counts there goes on counting for as long as something waits.
+            let less = (it.waited[0] - it.amount).max(0);
+            assert!(it.gone || !it.given || it.waits[0] == less);
+            assert!(it.given || it.waits[0] == it.waited[0]);
             let today = it.from - DAY;
             kani::cover!(it.given && !it.gone && it.day == today && it.waits[0] < it.waited[0], "waiting RAM moves on");
             kani::cover!(!it.given && it.waited[0] > 0, "its arrival was left out");
@@ -313,6 +316,8 @@ proof! {
         waits_at_first(from_arrival).1.assume_old(now);
         Waits::at(to_arrival).assume_old(now);
         let was_ours = *from.owner == staking::ID;
+        let arrival_bump =
+            if given { Some(read_new_arrival(&mut &from_arrival.data.borrow()[..]).unwrap().bump) } else { None };
         unsafe { TOKENS_CALLED = false };
 
         if move_stake(accounts, now, amount) {
@@ -327,6 +332,10 @@ proof! {
             assert!(*from.key == address(&[b"stake", owner.key.as_ref(), old.agent.as_ref(), &[old.bump]]));
             assert!(*to.key == found(&[b"stake", owner.key.as_ref(), agent.key.as_ref()]));
             assert!(*to_arrival.key == found(&[b"arrival", owner.key.as_ref(), agent.key.as_ref()]));
+            if let Some(bump) = arrival_bump {
+                let seeds: &[&[u8]] = &[b"arrival", owner.key.as_ref(), old.agent.as_ref(), &[bump]];
+                assert!(*from_arrival.key == address(seeds));
+            }
             assert!(*to.owner == staking::ID && *to_arrival.owner == staking::ID);
             assert!(*system.key == System::id());
 
@@ -356,6 +365,7 @@ proof! {
             if left == 0 && old.pending == 0 {
                 assert!(kept.is_none() && from.lamports() == 0 && *from.owner == System::id());
             } else {
+                assert!(kept.is_some());
                 let kept = kept.unwrap();
                 assert!(kept.staked == left && kept.pending == old.pending);
                 assert!(kept.unlock_at == old.unlock_at && kept.bump == old.bump);
