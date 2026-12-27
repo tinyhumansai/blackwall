@@ -50,7 +50,8 @@ impl Bytes<'_> {
     }
 }
 
-/// A time that matters: when something is ready, or the target can move, or near those.
+/// A time that matters: when something is ready, or the target can move, or near those. Or when
+/// what moves starts to count a day later.
 pub fn time(m: &Model, bytes: &mut Bytes) -> i64 {
     let stakes = m.stakes.iter().flatten().flatten().map(|s| s.unlock_at);
     let locks = m.locks.iter().flatten().map(|l| l.unlock_at);
@@ -64,7 +65,13 @@ pub fn time(m: &Model, bytes: &mut Bytes) -> i64 {
         0 => m.now,
         n => waits[bytes.below(n)],
     };
-    match bytes.below(6) {
+    let how = bytes.byte();
+    match how % 6 {
+        // The last second in which what moves counts from the next midnight, and the one after.
+        _ if how >= 246 => {
+            let last = m.now - m.now % DAY + DAY - staking::MOVE_MARGIN_SECS - 1;
+            last + how as i64 % 2
+        }
         5 => next + 1,
         0 => m.now + 1 + bytes.byte() as i64,
         1 => m.now + bytes.byte() as i64 * 60 * 60,
@@ -75,7 +82,9 @@ pub fn time(m: &Model, bytes: &mut Bytes) -> i64 {
 
 /// The next instruction.
 pub fn op(m: &Model, bytes: &mut Bytes) -> Op {
-    let (kind, who) = (bytes.below(40), bytes.byte());
+    // From 240 on it is a move: so the inputs that were saved before there was one do the same.
+    let (kind, who) = (bytes.byte(), bytes.byte());
+    let kind = if kind < 240 { kind % 40 } else { 40 };
     let u = who % USERS;
     // Mostly someone who has what it takes.
     let likely = who < 224;
@@ -136,15 +145,36 @@ pub fn op(m: &Model, bytes: &mut Bytes) -> Op {
         27..=34 => with_nft(m, u, likely, bytes),
         35 => {
             let n = bytes.below(LOCKS);
-            let place = match bytes.below(4) {
-                0 => Place::Position(bytes.below(USERS), bytes.below(AGENTS)),
-                1 => Place::Lock(n),
-                2 => Place::Nft(n),
+            let place = match bytes.byte() {
+                224.. => Place::Arrival(bytes.below(USERS), bytes.below(AGENTS)),
+                b if b % 4 == 0 => Place::Position(bytes.below(USERS), bytes.below(AGENTS)),
+                b if b % 4 == 1 => Place::Lock(n),
+                b if b % 4 == 2 => Place::Nft(n),
                 _ => Place::Slot(n, bytes.below(USERS)),
             };
             Op::SendSol { u, place }
         }
-        _ => settings(m, u, bytes),
+        36..=39 => settings(m, u, bytes),
+        _ => {
+            let a = bytes.below(AGENTS);
+            let staked = |u: usize, a: usize| m.stakes[u][a].map_or(0, |held| held.staked);
+            let found = (0..USERS * AGENTS)
+                .map(|i| ((u + i / AGENTS) % USERS, (a + i) % AGENTS))
+                .find(|&(u, a)| staked(u, a) > 0);
+            if let (true, None) = (likely, found) {
+                // So that there is something to move next time.
+                return stake(m, 16, u, likely, bytes);
+            }
+            let (u, a) = found.filter(|_| likely).unwrap_or((u, a));
+            let odd = bytes.below(16);
+            Op::Move {
+                u,
+                a,
+                b: if odd == 0 { a } else { 1 - a },
+                amount: bytes.amount(m.stakes[u][a].map_or(0, |held| held.staked)),
+                told: m.came[u][a].is_some() != (odd == 1),
+            }
+        }
     }
 }
 

@@ -1,4 +1,5 @@
-//! Another account in place of the right one, in `stake`, `unstake` and `withdraw`.
+//! Another account in place of the right one, in `stake`, `unstake`, `move_stake` and
+//! `withdraw`.
 
 use super::*;
 
@@ -87,4 +88,46 @@ fn withdraw_rejects_substituted_accounts() {
     accounts.owner_ram = victim.tiny;
     fails(env.call(accounts, args::Withdraw {}, &victim.key), SEEDS);
     assert_eq!(env.balance(&vault_key()), tiny);
+}
+
+#[test]
+fn a_move_rejects_substituted_accounts() {
+    let Scene {
+        mut env,
+        thief,
+        victim,
+        agent,
+        ..
+    } = scene(Kind::Legacy);
+    let other = Pubkey::new_unique();
+    // Both have moved some before, so each account has one like it of the other's.
+    for user in [&thief, &victim] {
+        env.move_stake(user, &agent, &other, RAM).unwrap();
+        env.move_stake(user, &other, &agent, RAM / 2).unwrap();
+    }
+    let (mine, theirs) = (thief.pk(), victim.pk());
+    let total = env.config().total_staked;
+    substitute!(
+        env,
+        &thief.key,
+        env.move_accounts(&thief, &agent, &other),
+        args::MoveStake { amount: RAM / 4 },
+        agent = theirs => SEEDS,
+        agent = agent => SEEDS,
+        config = lock_key(&mine, 0) => DISCRIMINATOR,
+        from = position_key(&theirs, &agent) => SEEDS,
+        from = position_key(&mine, &other) => DUPLICATE,
+        from = arrival_key(&mine, &agent) => DISCRIMINATOR,
+        from_arrival = Some(arrival_key(&theirs, &agent)) => SEEDS,
+        from_arrival = Some(arrival_key(&mine, &other)) => DUPLICATE,
+        from_arrival = Some(position_key(&mine, &agent)) => DISCRIMINATOR,
+        to = position_key(&theirs, &other) => SEEDS,
+        to = position_key(&mine, &agent) => SEEDS,
+        to = arrival_key(&mine, &other) => SEEDS,
+        to_arrival = arrival_key(&theirs, &other) => SEEDS,
+        to_arrival = arrival_key(&mine, &agent) => SEEDS,
+        to_arrival = position_key(&mine, &other) => SEEDS,
+        system_program = ATA => PROGRAM_ID,
+    );
+    assert_eq!(env.config().total_staked, total);
 }

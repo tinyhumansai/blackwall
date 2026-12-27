@@ -73,6 +73,41 @@ fn a_wrong_position_never_wraps_around() {
 }
 
 #[test]
+fn a_move_never_wraps_around() {
+    let mut env = Env::ready(Kind::Legacy);
+    let (user, a, b) = (env.minter(RAM), Pubkey::new_unique(), Pubkey::new_unique());
+    env.stake(&user, &a, RAM / 2).unwrap();
+    env.stake(&user, &b, RAM / 2).unwrap();
+    let (owner, amount) = (user.pk(), RAM / 4);
+    let overflow = code(StakingError::Overflow);
+
+    // The last midnight there is, and the end of time.
+    let last = i64::MAX - i64::MAX % DAY;
+    let margin = staking::MOVE_MARGIN_SECS;
+    for now in [last - margin, i64::MAX - margin, i64::MAX] {
+        env.warp(now);
+        fails(env.move_stake(&user, &a, &b, amount), overflow);
+    }
+    env.warp(last - margin - 1);
+    env.copy().move_stake(&user, &a, &b, amount).unwrap();
+    env.warp(START);
+
+    let staked = |staked| move |position: &mut Position| position.staked = staked;
+    tamper(&mut env, position_key(&owner, &b), staked(u64::MAX));
+    fails(env.move_stake(&user, &a, &b, amount), overflow);
+    tamper(&mut env, position_key(&owner, &b), staked(RAM / 2));
+    env.move_stake(&user, &a, &b, amount).unwrap();
+    tamper(
+        &mut env,
+        arrival_key(&owner, &b),
+        |arrival: &mut Arrival| arrival.amount = u64::MAX,
+    );
+    fails(env.move_stake(&user, &a, &b, amount), overflow);
+    assert_eq!(env.position(&owner, &a).staked, RAM / 4);
+    assert_eq!(env.position(&owner, &b).staked, 3 * RAM / 4);
+}
+
+#[test]
 fn a_wrong_lock_never_wraps_around_or_closes_with_a_debt() {
     let mut env = Env::ready(Kind::Legacy);
     let user = env.minter(RAM);

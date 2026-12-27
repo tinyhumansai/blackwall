@@ -67,6 +67,40 @@ func deployBuffer(payer, code, program, buffer solana.PublicKey, size int) solan
 	)
 }
 
+// extendProgram makes the account of the code longer. Anyone may pay for that. It takes effect like a
+// deployment: nobody can call the program for the rest of the slot.
+func extendProgram(code, program, payer solana.PublicKey, more uint32) solana.Instruction {
+	return loaderInstruction(6, binary.LittleEndian.AppendUint32(nil, more),
+		solana.Meta(code).WRITE(),
+		solana.Meta(program).WRITE(),
+		solana.Meta(solana.SystemProgramID),
+		solana.Meta(payer).WRITE().SIGNER(),
+	)
+}
+
+// upgradeProgram puts the code of a buffer in the place of a program's. The SOL that is left over goes
+// back to the authority. The program's address and its accounts stay as they are.
+func upgradeProgram(code, program, buffer, authority solana.PublicKey) solana.Instruction {
+	return loaderInstruction(3, nil,
+		solana.Meta(code).WRITE(),
+		solana.Meta(program).WRITE(),
+		solana.Meta(buffer).WRITE(),
+		solana.Meta(authority).WRITE(),
+		solana.Meta(solana.SysVarRentPubkey),
+		solana.Meta(solana.SysVarClockPubkey),
+		solana.Meta(authority).SIGNER(),
+	)
+}
+
+// closeBuffer deletes a buffer and pays its SOL to the authority.
+func closeBuffer(buffer, authority solana.PublicKey) solana.Instruction {
+	return loaderInstruction(5, nil,
+		solana.Meta(buffer).WRITE(),
+		solana.Meta(authority).WRITE(),
+		solana.Meta(authority).SIGNER(),
+	)
+}
+
 // closeProgram deletes a program's code for ever and pays its SOL to the authority.
 func closeProgram(code, authority, program solana.PublicKey) solana.Instruction {
 	return loaderInstruction(5, nil,

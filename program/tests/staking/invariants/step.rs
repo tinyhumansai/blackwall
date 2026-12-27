@@ -9,7 +9,7 @@ impl World {
     /// - `rng`: where the choices come from.
     /// - `action`: 0 mint, 1 burn, 2 unlock, 3 stake, 4 unstake, 5 withdraw, 6 send RAM, 7
     ///   destroy RAM, 8 move the target, 9 pause or resume, 10 set the cooldown, 11 let time
-    ///   pass, 12 send a lock's NFT.
+    ///   pass, 12 send a lock's NFT, 13 move a stake.
     /// - `direct_burns`: whether RAM may be destroyed.
     ///
     /// Returns whether anything happened.
@@ -79,6 +79,11 @@ impl World {
             11 => {
                 self.env.wait(part(COOLDOWN as u64) as i64);
                 true
+            }
+            13 => {
+                let to = part(AGENTS as u64) as usize - 1;
+                let most = self.stakes[u][a].map_or(1, |position| position.active);
+                most > 0 && self.move_stake(u, a, to, part(most))
             }
             _ => self.sell((u, l), part(USERS as u64) as usize - 1),
         }

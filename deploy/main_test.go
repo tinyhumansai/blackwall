@@ -7,9 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gagliardetto/solana-go"
 )
+
+// The made-up chain answers at once.
+func init() { localPoll = time.Millisecond }
 
 // stage is everything a run of the command needs, on a made-up chain and site.
 type stage struct {
@@ -54,7 +58,7 @@ func newStage(t *testing.T) *stage {
 	if err := os.MkdirAll(made, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(made, "staking.so"), testFile(3000), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(made, "staking.so"), s.made(3000, false), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -79,8 +83,21 @@ func newStage(t *testing.T) *stage {
 		"rpc-file": keyFile(t, endpoint+"\n", 0o600), "gap": "0s",
 		"key":         keyFile(t, sprintNumbers(authority), 0o600),
 		"program-key": keyFile(t, sprintNumbers(programKey), 0o600),
+		"hash":        codeHash(s.made(3000, false)),
 	}
 	return s
+}
+
+// made is a program file with what the tool looks for in one: the program's address, the seed of RAM
+// and, if it can move stakes, the name of that instruction.
+func (s *stage) made(size int, moves bool) []byte {
+	file := testFile(size)
+	at := copy(file[60:], s.program[:])
+	at += copy(file[60+at:], "ram-other")
+	if moves {
+		copy(file[60+at:], "Instruction: MoveStake")
+	}
+	return file
 }
 
 func (s *stage) run(step string, more ...string) error {
@@ -126,7 +143,7 @@ func TestTheWholeLaunch(t *testing.T) {
 	if err := s.run("summary"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{s.program.String(), codeHash(testFile(3000)), "initialize and pause", "opening", "paused false", "SOL"} {
+	for _, want := range []string{s.program.String(), codeHash(s.made(3000, false)), "initialize and pause", "opening", "paused false", "SOL"} {
 		if !strings.Contains(s.out.String(), want) {
 			t.Errorf("the summary lacks %q:\n%s", want, &s.out)
 		}

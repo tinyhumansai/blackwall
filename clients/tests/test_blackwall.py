@@ -32,7 +32,8 @@ def verdict(case):
             bw.check_launch([bw.decode(t) for t in case["transactions"]],
                             *(case[k] for k in ("mint", "name", "symbol", "buy", "fee")))
         else:
-            order = {k: case[k] for k in ("agent", "ram", "max_tiny", "min_tiny", "nft")
+            order = {k: case[k] for k in ("agent", "ram", "max_tiny", "min_tiny", "nft",
+                                       "to")
                      if k in case}
             bw.check_stake(bw.decode(case["transaction"]), case["call"], **order)
     except RuntimeError as problem:
@@ -211,6 +212,31 @@ class Blackwall(unittest.TestCase):
         self.assertIn("Do not sign: wrong instruction or amount", err)
         self.assertNotIn("Checked.", err)
 
+    def test_move_names_both_agents(self):
+        case = STAKES["move_stake"]
+        net = self.net({
+            "api/stake/move": {"transaction": case["transaction"], "countsFrom": 1},
+            "sendTransaction": "sig",
+            "getSignatureStatuses": {"value": [
+                {"confirmationStatus": "confirmed", "err": None}]}})
+        args = "move", "--ram", "2500000", "--agent", case["agent"], "--to"
+        code, out, err = self.run_cli(*args, case["to"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(net.sent[0], ("api/stake/move", {
+            "owner": bw.ME, "amount": "2500000", "from": case["agent"],
+            "to": case["to"]}))
+        self.assertIn(f"move_stake 2.500000 (2500000) RAM\n  to the agent {case['to']}"
+                      f"\n  from the agent {case['agent']}\n", err)
+
+        # To another agent the same transaction is neither shown nor sent.
+        net.sent.clear()
+        code, out, err = self.run_cli(*args, bw.TINY)
+        self.assertEqual((code, net.names()), (1, ["api/stake/move"]))
+        self.assertIn("Do not sign: wrong agent", err)
+        # While the program can't do it, the site says so.
+        net.answers["api/stake/move"] = Answer({"error": "moves_off"}, 503)
+        self.assertIn("moves_off", self.run_cli(*args, case["to"])[2])
+
     LAUNCHED = ("--name", "Bot", "--symbol", "BOT", "--description", "",
                 "--image", "https://example.com/a.png")
 
@@ -325,7 +351,8 @@ class Blackwall(unittest.TestCase):
                      ["mint", "--ram", "1.5", "--max-tiny", "1"],
                      ["mint", "--ram=-1", "--max-tiny", "1"],
                      ["mint", "--ram", "1", "--max", "1"], ["burn", "--nft", "x"],
-                     ["stake"], ["unstake"], ["launch", *self.LAUNCHED], ["nope"], []):
+                     ["stake"], ["unstake"], ["move", "--ram", "1"], ["move", "--to", "x"],
+                      ["launch", *self.LAUNCHED], ["nope"], []):
             code, out, err = self.run_cli(*args)
             self.assertEqual((code, out), (2, ""), args)
             self.assertTrue(err)

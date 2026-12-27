@@ -2,7 +2,7 @@
 //! there, for what is on chain.
 
 use super::{
-    model::{Locked, Stake},
+    model::{Came, Locked, Stake},
     nfts::{Slot, Slots},
     op::Place,
     *,
@@ -27,6 +27,7 @@ impl World {
             held += m.ram[u];
             for a in 0..AGENTS {
                 let stake = self.check_position(u, a);
+                self.check_arrival(u, a);
                 in_positions += stake.staked + stake.pending;
                 staked += stake.staked;
             }
@@ -87,6 +88,19 @@ impl World {
         };
         assert_eq!(Some(stake), self.model.stakes[u][a]);
         stake
+    }
+
+    fn check_arrival(&self, u: usize, a: usize) {
+        if !self.is_there(Place::Arrival(u, a)) {
+            return;
+        }
+        let arrival = self.env.arrival(&self.users[u].pk(), &self.agents[a]);
+        let came = Came {
+            amount: arrival.amount,
+            earlier: arrival.earlier,
+            counts_from: arrival.counts_from,
+        };
+        assert_eq!(Some(came), self.model.came[u][a]);
     }
 
     /// Rule 7, and what the lock has and owes, if there is one.

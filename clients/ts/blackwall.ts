@@ -404,6 +404,7 @@ const DISCS = {
   stake: [206, 176, 202, 18, 200, 209, 179, 108],
   unstake: [90, 95, 107, 42, 205, 124, 50, 225],
   withdraw: [183, 18, 70, 156, 148, 109, 161, 34],
+  move_stake: [43, 206, 117, 102, 141, 152, 218, 230],
 }
 export type Call = keyof typeof DISCS
 export type Order = {
@@ -414,14 +415,17 @@ export type Order = {
   minTiny?: Amount
   /** The lock's NFT. */
   nft?: string
+  /** The agent that a stake moves to. */
+  to?: string
 }
 
 /** One call, with exactly these amounts and accounts, and nothing else. */
 export function checkStake(tx: Transaction, name: Call, order: Order = {}) {
-  const { agent = ME, ram, maxTiny, minTiny, nft } = order
+  const { agent = ME, ram, maxTiny, minTiny, nft, to } = order
   const amounts = {
     ...{ mint_ram: [ram, maxTiny], burn_ram: [ram, minTiny] },
     ...{ stake: [ram], unstake: [ram], unlock: [], withdraw: [] },
+    move_stake: [ram],
   }[name]
   const steps = parts(tx)
   const calls = steps.filter((step) => step.program === STAKING)
@@ -432,7 +436,8 @@ export function checkStake(tx: Transaction, name: Call, order: Order = {}) {
   const want = [Buffer.from(DISCS[name]), lockId, ...amounts.map(u64)]
   need(data.equals(Buffer.concat(want)), "wrong instruction or amount")
   need(item(accounts, 0) === ME, "wrong owner")
-  if (name === "stake") need(item(accounts, 1) === agent, "wrong agent")
+  if (name === "stake" || name === "move_stake")
+    need(item(accounts, 1) === (name === "stake" ? agent : to), "wrong agent")
 
   // TINY's token program is only in the accounts of these two calls.
   const at = name === "mint_ram" ? 11 : name === "unlock" ? 8 : null
@@ -451,6 +456,18 @@ export function checkStake(tx: Transaction, name: Call, order: Order = {}) {
     name === "mint_ram" || name === "burn_ram" || name === "unlock"
       ? [pda(STAKING, seed("lock"), nft!), ata(ME, nft!, TOKEN_2022)]
       : []
+  // What came to the first stake by earlier moves. The program's address stands for
+  // nothing, and can only make less RAM count.
+  const came =
+    accounts[4] === STAKING ? STAKING : pda(STAKING, seed("arrival"), ME, agent)
+  const moved =
+    name === "move_stake"
+      ? [
+          ...[ME, to, config, position, came],
+          pda(STAKING, seed("stake"), ME, to!),
+          ...[pda(STAKING, seed("arrival"), ME, to!), SYSTEM],
+        ]
+      : []
   const [myTiny, myRam] = [ata(ME, TINY, token), ata(ME, RAM, TOKEN_2022)]
   const expected = {
     mint_ram: [
@@ -468,6 +485,7 @@ export function checkStake(tx: Transaction, name: Call, order: Order = {}) {
     ],
     unstake: [ME, config, position],
     withdraw: [ME, config, position, RAM, ramVault, myRam, TOKEN_2022],
+    move_stake: moved,
   }[name]
   need(same(accounts, expected), "wrong accounts")
 
@@ -525,13 +543,15 @@ function showLaunch(
 }
 
 function showStake(name: Call, order: Order) {
-  const { agent = ME, ram, maxTiny, minTiny, nft } = order
+  const { agent = ME, ram, maxTiny, minTiny, nft, to } = order
   const lines = [name + (ram === undefined ? "" : ` ${readable(ram)} RAM`)]
   if (maxTiny !== undefined)
     lines.push(`lock at most ${readable(maxTiny)} TINY`)
   if (minTiny !== undefined)
     lines.push(`free at least ${readable(minTiny)} TINY`)
-  show(...lines, nft ? `for the lock of NFT ${nft}` : `for the agent ${agent}`)
+  if (to !== undefined) lines.push(`to the agent ${to}`)
+  const which = `${to === undefined ? "for" : "from"} the agent ${agent}`
+  show(...lines, nft ? `for the lock of NFT ${nft}` : which)
 }
 
 /** Add your signature and keep the ones already there. */
@@ -701,6 +721,8 @@ async function order(path: string, name: Call, want: Order) {
   const body: Record<string, string> = { owner: ME }
   if (name === "stake" || name === "unstake" || name === "withdraw")
     body.agent = want.agent ?? ME
+  if (want.to !== undefined)
+    Object.assign(body, { from: want.agent ?? ME, to: want.to })
   if (want.ram !== undefined)
     body[name.endsWith("_ram") ? "ram" : "amount"] = String(want.ram)
   if (want.maxTiny !== undefined) body.maxTiny = String(want.maxTiny)
@@ -834,6 +856,15 @@ export function unstake(ram: Amount, agent = ME) {
   return order("/api/unstake", "unstake", { ram, agent })
 }
 
+/**
+ * Move staked RAM to another agent, without a cooldown. It stops counting for this one at
+ * once, and counts for the other from 00:00 UTC. Fails while /api/ram says that "moves" is
+ * false.
+ */
+export function move(ram: Amount, to: string, agent = ME) {
+  return order("/api/stake/move", "move_stake", { ram, agent, to })
+}
+
 /** Take out the RAM that has finished its cooldown. */
 export function withdraw(agent = ME) {
   return order("/api/withdraw", "withdraw", { agent })
@@ -925,6 +956,12 @@ const COMMANDS: Record<string, Command> = {
     needs: ["ram"],
     may: ["agent"],
     run: (f) => unstake(f.ram, f.agent),
+  },
+  move: {
+    about: "Move staked RAM to another agent",
+    needs: ["ram", "to"],
+    may: ["agent"],
+    run: (f) => move(f.ram, f.to, f.agent),
   },
   withdraw: {
     about: "Take out RAM after its cooldown",

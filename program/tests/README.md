@@ -38,6 +38,9 @@ cargo test --test staking compute -- --nocapture   # shows what the calls cost
 | `nft/exits.rs` | What can delay the last `unlock`, and how the holder gets out |
 | `stake/waiting.rs` | Staking, unstaking, and the wait |
 | `stake/amounts.rs` | The smallest stake, and refused amounts |
+| `stake/moving.rs` | Moving a stake to another agent: amounts, what stays, rent, and the pause |
+| `stake/counting.rs` | From when moved RAM counts, and every way to make it count twice |
+| `stake/budget.rs` | Random moves, stakes and exits around midnight never give more than the RAM there is |
 | `stake/closing.rs` | Closing an empty position, and reopening it |
 | `security_txt.rs` | The contact in the built file, for whoever finds a problem |
 | `attacks/lock_accounts.rs`, `attacks/stake_accounts.rs` | Every instruction with one wrong account at a time |

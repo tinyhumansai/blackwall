@@ -57,17 +57,23 @@ func (c *chain) allow() error {
 // do simulates one transaction, sends it, and waits until it is confirmed. what names it for
 // people, and units is its compute limit.
 func (c *chain) do(ctx context.Context, what string, units uint32, ixs []solana.Instruction, signers ...solana.PrivateKey) error {
-	tx, _, err := c.sign(ctx, units, ixs, signers...)
+	// Without a signature: whoever runs the RPC server could send a transaction that has one.
+	recent, err := c.rpc.GetLatestBlockhash(ctx, rpc.CommitmentConfirmed)
 	if err != nil {
 		return err
 	}
+	tx, err := c.unsigned(recent.Value.Blockhash, units, ixs)
+	if err != nil {
+		return err
+	}
+	tx.Signatures = make([]solana.Signature, tx.Message.Header.NumRequiredSignatures)
 	if err := c.simulate(ctx, what, tx); err != nil {
 		return err
 	}
 	if err := c.allow(); err != nil {
 		return err
 	}
-	// Typing the address takes time, and a blockhash lasts about a minute.
+	// Typing the address takes time, and a blockhash lasts about a minute, so this one is new.
 	tx, last, err := c.sign(ctx, units, ixs, signers...)
 	if err != nil {
 		return err
@@ -90,12 +96,16 @@ func (c *chain) sign(ctx context.Context, units uint32, ixs []solana.Instruction
 	return tx, recent.Value.LastValidBlockHeight, err
 }
 
-func (c *chain) signWith(recent solana.Hash, units uint32, ixs []solana.Instruction, signers ...solana.PrivateKey) (*solana.Transaction, error) {
+func (c *chain) unsigned(recent solana.Hash, units uint32, ixs []solana.Instruction) (*solana.Transaction, error) {
 	all := append([]solana.Instruction{
 		computebudget.NewSetComputeUnitLimitInstruction(units).Build(),
 		computebudget.NewSetComputeUnitPriceInstruction(c.price).Build(),
 	}, ixs...)
-	tx, err := solana.NewTransaction(all, recent, solana.TransactionPayer(c.key.PublicKey()))
+	return solana.NewTransaction(all, recent, solana.TransactionPayer(c.key.PublicKey()))
+}
+
+func (c *chain) signWith(recent solana.Hash, units uint32, ixs []solana.Instruction, signers ...solana.PrivateKey) (*solana.Transaction, error) {
+	tx, err := c.unsigned(recent, units, ixs)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +122,7 @@ func (c *chain) signWith(recent solana.Hash, units uint32, ixs []solana.Instruct
 }
 
 func (c *chain) simulate(ctx context.Context, what string, tx *solana.Transaction) error {
-	got, err := c.rpc.SimulateTransactionWithOpts(ctx, tx, &rpc.SimulateTransactionOpts{SigVerify: true, Commitment: rpc.CommitmentConfirmed})
+	got, err := c.rpc.SimulateTransactionWithOpts(ctx, tx, &rpc.SimulateTransactionOpts{SigVerify: false, Commitment: rpc.CommitmentConfirmed})
 	if err != nil {
 		return err
 	}

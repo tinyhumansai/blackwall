@@ -192,6 +192,8 @@ impl World {
             for agent in &self.agents {
                 let position = |user: &User| position_key(&user.pk(), agent);
                 swaps.push((position(from), position(to)));
+                let arrival = |user: &User| arrival_key(&user.pk(), agent);
+                swaps.push((arrival(from), arrival(to)));
             }
             if let Op::Burn { n, slot, .. } | Op::Unlock { n, slot, .. } = op {
                 // Their own lock, or else an NFT that looks like one.
@@ -350,6 +352,17 @@ impl World {
                 .map(|(u, a)| Op::Unstake { u, a, amount })
                 .collect(),
             Op::Withdraw { .. } => places().map(|(u, a)| Op::Withdraw { u, a }).collect(),
+            Op::Move { amount, .. } => places()
+                .flat_map(|(u, a)| {
+                    [true, false].map(|told| Op::Move {
+                        u,
+                        a,
+                        b: 1 - a,
+                        amount,
+                        told,
+                    })
+                })
+                .collect(),
             Op::Accept { .. } => everyone
                 .filter(|&by| self.model.pending_authority == Some(by))
                 .map(|by| Op::Accept { by })
@@ -367,7 +380,9 @@ impl World {
         let u = bytes.below(USERS);
         let by = m.authority;
         let mut ops = Vec::new();
-        match bytes.below(8) {
+        // As in `read::op`, so that saved inputs do what they did.
+        let what = bytes.byte();
+        match if what < 224 { what % 8 } else { 8 } {
             0 => {
                 let max_tiny = u64::MAX;
                 ops.extend((0..LOCKS).filter_map(|n| {
@@ -405,6 +420,17 @@ impl World {
                 u: (u + i) % USERS,
                 a: i % AGENTS,
                 amount: MIN_STAKE,
+            })),
+            8 => ops.extend((0..USERS * AGENTS).filter_map(|i| {
+                let (u, a) = ((u + i) % USERS, i % AGENTS);
+                let amount = m.stakes[u][a]?.staked;
+                Some(Op::Move {
+                    u,
+                    a,
+                    b: 1 - a,
+                    amount,
+                    told: m.came[u][a].is_some(),
+                })
             })),
             _ => {
                 let target = m.target - 1;

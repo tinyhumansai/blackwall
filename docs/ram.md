@@ -15,6 +15,7 @@ needs a migration.
 | `mint_ram(id, ram, max_tiny)` | anyone | Locks TINY at the curve's price in a new lock, mints `ram` and the lock's NFT to them |
 | `stake(amount)` | any RAM holder | Moves RAM into the RAM vault; it counts for `agent` |
 | `unstake(amount)` | same holder | Stops counting at once, starts the cooldown |
+| `move_stake(amount)` | same holder | Makes staked RAM count for another agent, from a later UTC day |
 | `withdraw()` | same holder | Returns the pending RAM after the cooldown |
 | `burn_ram(ram, min_tiny)` | the NFT's holder | Burns RAM from their wallet and starts the cooldown of that lock's TINY |
 | `unlock()` | the NFT's holder | Pays them the pending TINY after the cooldown |
@@ -74,7 +75,7 @@ RAM and some of it is then destroyed, the last of the locks cannot find enough R
 open fully. Minting more does not help, because it adds as much debt as RAM. Anyone
 who sells or sends RAM takes this risk, and the site and docs must say so.
 
-**Paused** stops `mint_ram` and `stake`. `unstake`, `withdraw`, `burn_ram` and `unlock`
+**Paused** stops `mint_ram`, `stake` and `move_stake`. `unstake`, `withdraw`, `burn_ram` and `unlock`
 never check it. A holder without the RAM still needs to get it first.
 
 **Cooldown.** The one existing setting, 25 hours to 14 days and 7 days now, applies to both. The minimum
@@ -84,11 +85,61 @@ account restarts the clock for everything still cooling down in it. When somethi
 has finished cooling down, they are refused (`ClaimFirst`) until it is taken out, so
 tokens that are ready are never locked again.
 
+**Moving a stake.** `move_stake` is not in the deployed program yet. It moves RAM from the
+position for one agent to the position for another, without a cooldown. Moved RAM counts for the
+new agent from 00:00 UTC.
+
+- It stops counting for the first agent at once, and counts for the second from the first
+  midnight UTC that is more than an hour away. So no RAM earns twice on one day, whatever its
+  owner does with it: every agent it goes to on a day has to wait, and the one it came from has
+  lost it. The hour is the margin that the shortest cooldown has over a day. It covers a reader
+  whose clock is ahead of the chain's, caches and slow RPC nodes: see 12 under
+  [what must always hold](#what-must-always-hold).
+- What waits is written on chain, in an `Arrival` next to the second position. The RAM is in the
+  position itself, like any other, and leaves it with `unstake` and `withdraw`, which don't look
+  at arrivals.
+- Any part can move, if both positions then hold the smallest stake or, for the first one,
+  nothing. What still waits at the first position moves before what counts there.
+- No tokens move, and `total_staked` stays the same. RAM that is cooling down stays where it is,
+  with its clock.
+- Only the owner can do it, for their own positions, to another agent than the first. It may be
+  one that they have a stake for already.
+
+*Who counts stakes must do this*, for a UTC day `d`.
+
+1. List the accounts of 97 bytes with the agent at byte 8. Positions and arrivals have the agent
+   there and the owner at byte 40, and the first 8 bytes tell them apart. Skip an account whose
+   first 8 bytes are zero: anyone can give the program such an account, and it says nothing. Refuse
+   to answer if there is one of any other kind.
+2. Read each position **together with its own arrival**, at `[b"arrival", owner, agent]`, in one
+   `getMultipleAccounts` request, which answers for one slot. Don't take what is in them from the
+   list: `getProgramAccounts` may come from an index that has the new position and not yet its
+   arrival, and then moved RAM would count at once. A request takes 100 addresses, so 50 pairs.
+   Different pairs may be from different moments.
+3. From the `staked` of each position take what its arrival has for later: `amount` if `d` starts
+   before `counts_from`, and `earlier` if it starts before the day before that. Stop at 0 for each
+   position. A position without an arrival counts in full, and an arrival without a position for
+   nothing.
+
+[`arrival_example.json`](../arrival_example.json) has such an account in bytes, and what counts
+with it.
+
+*Other ways that were considered.* One move per position and period: RAM would still count twice,
+and once more for each new position. Keeping the history on the server: then the chain alone no
+longer says what counts. A second vault or bucket for moved RAM: one more way out that has to
+work. A new field in `Position`: every open one would need a migration.
+
 **Smallest stake.** `stake` must leave at least 0.01 RAM (10,000 units) in the position, and
 `unstake` must leave that or nothing, so that nobody can cheaply bury an agent under tiny
-positions. Unstaking all of it always works.
+positions. Unstaking all of it always works. `move_stake` has to respect both. After it, RAM that
+is still cooling down can be all that a position holds, however little that is.
 
 **Rent.** `withdraw` closes a position with nothing left in it, and the rent goes to the owner.
+`move_stake` also closes the position it empties, and its `Arrival` once nothing is staked there.
+An `Arrival` stays when its RAM is unstaked instead. The next move to that agent uses it again.
+Until then its rent stays there: 579,375 lamports for 97 bytes at mainnet's rent of December 2026.
+Its owner gets it back by staking for that agent again and moving all of it on. If the agent it
+goes to has no `Arrival` of theirs yet, the move makes one there, which costs as much.
 
 ## Curve
 
@@ -215,6 +266,8 @@ Config    seeds [b"config"]
     paused: bool, bump: u8, ram_bump: u8
 Position  seeds [b"stake", owner, agent]     unchanged, but in RAM
     agent: Pubkey, owner: Pubkey, staked: u64, pending: u64, unlock_at: i64, bump: u8
+Arrival   seeds [b"arrival", owner, agent]     in RAM, with the length of a Position
+    agent: Pubkey, owner: Pubkey, amount: u64, earlier: u64, counts_from: i64, bump: u8
 Lock      seeds [b"lock", nft mint]
     nft: Pubkey, minter: Pubkey, id: u64, locked: u64 (TINY), minted: u64 (RAM),
     pending: u64 (TINY), unlock_at: i64, bump: u8
@@ -241,6 +294,8 @@ mint_ram    owner (s,w), config, nft_mint (w, init), lock (w, init),
 stake       owner (s,w), agent, config (w), position (w, init if needed), ram_mint,
             ram_vault (w), owner_ram (w), ram_token_program, system_program
 unstake     owner (s), config (w), position (w)
+move_stake  owner (s,w), agent, config, from (w), from_arrival (w, optional),
+            to (w, init if needed), to_arrival (w, init if needed), system_program
 withdraw    owner (s,w), config, position (w), ram_mint, ram_vault (w), owner_ram (w),
             ram_token_program
 burn_ram    holder (s), config, lock (w), nft_mint, holder_nft, ram_mint (w),
@@ -250,6 +305,9 @@ unlock      holder (s,w), config, lock (w), nft_mint (w), holder_nft (w), tiny_m
 set_target  authority (s), config (w), tiny_mint
 set_ram_uri authority (s,w), config, ram_mint (w), ram_token_program, system_program
 ```
+
+In `move_stake`, `agent` is the one the RAM goes to. An optional account that isn't there is the
+program's own address. Leaving out a `from_arrival` that is there only makes less RAM count.
 
 Arguments are `u64`, little-endian, in the order given above (`initialize` starts with the
 cooldown, an `i64` that is never negative). The uri is different: its length in bytes
@@ -273,6 +331,15 @@ as a little-endian `u32`, then the bytes.
     then on, for everyone.
 11. Every lock's NFT is in the collection, nothing else is, and nothing about the collection can
     stop a burn, an unlock or a sale.
+12. On any UTC day, what all agents together were ever given for RAM is no more than one day's
+    worth of the RAM there is, if all who count stakes keep to this, the age of what they have
+    cached included:
+    - For RAM that moves: no clock is more than an hour ahead of the chain's. Two readers may be
+      further apart than that, since the day it counts from is on chain.
+    - For RAM that is unstaked, withdrawn and staked again: with a cooldown of 25 hours, the
+      minimum, no two clocks are more than an hour apart. Each less than an hour off is not
+      enough, if one is ahead and the other behind. A longer cooldown allows as much more, so
+      with the present 7 days this doesn't matter.
 
 ## What the authority can do
 

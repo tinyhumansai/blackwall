@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +13,44 @@ import (
 )
 
 // laterSteps is more than initialize, publish and open cost together. README.md has the real sums.
-const laterSteps = solana.LAMPORTS_PER_SOL / 10
+const laterSteps uint64 = 1e8
+
+// file is the commit's program file, after everything that can be told from the file and the commit alone.
+func (w *work) file() ([]byte, error) {
+	file, err := w.builds.file()
+	if err != nil {
+		return nil, err
+	}
+	here, err := readProject(w.repo)
+	if err != nil {
+		return nil, err
+	}
+	p := w.project
+	if p.program != here.program || p.ramSeed != here.ramSeed {
+		return nil, fmt.Errorf("commit %s declares the program %s and RAM %s, but %s and %s are checked out here",
+			w.commit, p.program, p.ramMint, here.program, here.ramMint)
+	}
+	for what, part := range map[string][]byte{"address": p.program[:], "seed of RAM": []byte(p.ramSeed)} {
+		if !bytes.Contains(file, part) {
+			return nil, fmt.Errorf("the program file of %s doesn't have the %s that the commit declares", w.commit, what)
+		}
+	}
+	return file, nil
+}
+
+// toDeploy is file for the steps that put it on chain. The build is in a folder where anything could
+// have changed it, so only a hash from elsewhere says that it is the right one.
+func (w *work) toDeploy() ([]byte, error) {
+	file, err := w.file()
+	if err != nil {
+		return nil, err
+	}
+	if got := codeHash(file); got != w.hash {
+		return nil, fmt.Errorf("the program file has the hash %s, not %s that -hash says", got, w.hash)
+	}
+	w.goesLive = w.hash
+	return file, nil
+}
 
 func (w *work) site() site {
 	return site{client: w.web(), project: w.project, files: w.files, lock: w.lock}
@@ -63,12 +101,16 @@ func (w *work) build(ctx context.Context) error {
 	if err := errors.Join(w.sameIds(), checkCommit(ctx, w.repo, w.source, w.commit)); err != nil {
 		return err
 	}
-	return w.builds.run(ctx)
+	if err := w.builds.run(ctx); err != nil {
+		return err
+	}
+	_, err := w.file()
+	return err
 }
 
 // preflight checks all that can be wrong before anything is paid, and names all of it at once.
 func (w *work) preflight(ctx context.Context) error {
-	file, err := w.builds.file()
+	file, err := w.toDeploy()
 	return errors.Join(err, w.sameIds(), checkCommit(ctx, w.repo, w.source, w.commit),
 		w.rightProgramKey(), w.site().ready(ctx), w.enough(ctx, file), w.done())
 }
@@ -109,7 +151,7 @@ func (w *work) enough(ctx context.Context, file []byte) error {
 	if err != nil {
 		return err
 	}
-	needs := uint64(laterSteps)
+	needs := laterSteps
 	if there == nil || there.Owner != loader {
 		if early > 0 {
 			w.say("  careful: someone sent SOL to %s, where the code goes, and the loader may refuse because of it", code)
@@ -121,8 +163,7 @@ func (w *work) enough(ctx context.Context, file []byte) error {
 			}
 			needs += rent
 		}
-		parts := uint64(len(file)/chunk + 3)
-		needs += parts * (5000 + w.options.price*writeUnits/1_000_000 + 1)
+		needs += w.uploadFees(file)
 		// What an earlier run put in the buffer comes back.
 		paid, err := w.lamports(ctx, buffer)
 		if err != nil {
@@ -130,7 +171,16 @@ func (w *work) enough(ctx context.Context, file []byte) error {
 		}
 		needs -= min(paid, needs)
 	}
-	w.say("  the wallet %s has %s, and all steps need at most %s", key, sol(int64(has)), sol(int64(needs)))
+	return w.has(has, needs)
+}
+
+// uploadFees is what an upload and the transactions around it pay, if every part lands once.
+func (w *work) uploadFees(file []byte) uint64 {
+	return uint64(len(file)/chunk+5) * (5000 + w.options.price*writeUnits/1_000_000 + 1)
+}
+
+func (w *work) has(has, needs uint64) error {
+	w.say("  the wallet %s has %s, and all steps need at most %s", w.key, sol(int64(has)), sol(int64(needs)))
 	if has < needs {
 		return fmt.Errorf("the wallet has too little: send it %s", sol(int64(needs-has)))
 	}
@@ -138,7 +188,7 @@ func (w *work) enough(ctx context.Context, file []byte) error {
 }
 
 func (w *work) deploy(ctx context.Context) error {
-	file, err := w.builds.file()
+	file, err := w.toDeploy()
 	if err != nil {
 		return err
 	}
@@ -159,7 +209,7 @@ func (w *work) deploy(ctx context.Context) error {
 }
 
 func (w *work) initialize(ctx context.Context) error {
-	file, err := w.builds.file()
+	file, err := w.file()
 	if err != nil {
 		return err
 	}
@@ -167,7 +217,7 @@ func (w *work) initialize(ctx context.Context) error {
 }
 
 func (w *work) open(ctx context.Context) error {
-	file, err := w.builds.file()
+	file, err := w.file()
 	if err != nil {
 		return err
 	}
@@ -178,7 +228,7 @@ func (w *work) open(ctx context.Context) error {
 }
 
 func (w *work) publish(ctx context.Context) error {
-	file, err := w.builds.file()
+	file, err := w.file()
 	if err != nil {
 		return err
 	}

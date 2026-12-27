@@ -84,6 +84,23 @@ pub struct Unstaked {
     pub unlock_at: i64,
 }
 
+/// `move_stake` moved staked RAM from one agent to another.
+#[event]
+pub struct StakeMoved {
+    /// Whose RAM it is.
+    pub owner: Pubkey,
+    /// Who it counted for until now.
+    pub from: Pubkey,
+    /// Who it counts for from `counts_from`.
+    pub to: Pubkey,
+    /// RAM moved.
+    pub amount: u64,
+    /// RAM now staked in the position for `to`, with this and any that doesn't count yet.
+    pub staked_after: u64,
+    /// When `amount` starts to count for `to`: the start of a UTC day, in Unix seconds.
+    pub counts_from: i64,
+}
+
 /// `withdraw` returned RAM to its owner.
 #[event]
 pub struct Withdrawn {

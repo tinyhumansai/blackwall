@@ -69,6 +69,19 @@ impl World {
                 };
                 event.data()
             }
+            Op::Move {
+                u, a, b, amount, ..
+            } => {
+                let event = staking::StakeMoved {
+                    owner: user(u),
+                    from: self.agents[a],
+                    to: self.agents[b],
+                    amount,
+                    staked_after: after.stakes[u][b].unwrap().staked,
+                    counts_from: after.came[u][b].unwrap().counts_from,
+                };
+                event.data()
+            }
             Op::Withdraw { u, a } => {
                 let event = staking::Withdrawn {
                     owner: user(u),

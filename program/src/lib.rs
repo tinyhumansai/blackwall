@@ -152,6 +152,16 @@ pub mod staking {
         instructions::unstake(ctx, amount)
     }
 
+    /// Moves staked RAM from one agent to another, without the cooldown. It stops counting for
+    /// the first at once, and counts for the second from the next midnight UTC that is more than
+    /// an hour away.
+    ///
+    /// - `amount`: RAM to move, in base units. It must leave at least 0.01 RAM, or nothing, and
+    ///   the other position must then hold at least 0.01 RAM.
+    pub fn move_stake(ctx: Context<MoveStake>, amount: u64) -> Result<()> {
+        instructions::move_stake(ctx, amount)
+    }
+
     /// Returns the pending RAM after the cooldown, and closes the position if that
     /// was the last of it.
     pub fn withdraw(ctx: Context<Withdraw>) -> Result<()> {

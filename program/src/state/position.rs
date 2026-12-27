@@ -16,7 +16,8 @@ pub struct Position {
     pub agent: Pubkey,
     /// Who staked, and the only one who can take it out.
     pub owner: Pubkey,
-    /// RAM that counts for `agent`, in base units.
+    /// RAM that counts for `agent`, in base units. What came from another agent is in here too,
+    /// and may count only from a later day: see `Arrival`.
     pub staked: u64,
     /// RAM cooling down, in base units. It no longer counts.
     pub pending: u64,
@@ -58,16 +59,14 @@ impl Position {
         Ok(())
     }
 
-    /// Stops RAM from counting and starts its wait. What was already cooling down joins it,
-    /// and waits as long. The caller has checked that none of that was ready.
+    /// Stops RAM from counting. The caller says what becomes of it.
     ///
-    /// - `amount`: RAM to unstake, in base units.
-    /// - `unlock_at`: when the wait ends, in Unix seconds.
+    /// - `amount`: RAM to take, in base units.
     ///
     /// Fails with `InsufficientStake` if less than `amount` is staked, and with
-    /// `StakeTooSmall` if what stays is less than `MIN_STAKE` but not nothing. Unstaking all
-    /// of it is never too little.
-    pub(crate) fn record_unstake(&mut self, amount: u64, unlock_at: i64) -> Result<()> {
+    /// `StakeTooSmall` if what stays is less than `MIN_STAKE` but not nothing. Taking all of it
+    /// is never too little.
+    pub(crate) fn take_staked(&mut self, amount: u64) -> Result<()> {
         self.staked = self
             .staked
             .checked_sub(amount)
@@ -76,6 +75,18 @@ impl Position {
             self.staked == 0 || self.staked >= MIN_STAKE,
             StakingError::StakeTooSmall
         );
+        Ok(())
+    }
+
+    /// Stops RAM from counting and starts its wait. What was already cooling down joins it,
+    /// and waits as long. The caller has checked that none of that was ready.
+    ///
+    /// - `amount`: RAM to unstake, in base units.
+    /// - `unlock_at`: when the wait ends, in Unix seconds.
+    ///
+    /// Fails as `take_staked` does.
+    pub(crate) fn record_unstake(&mut self, amount: u64, unlock_at: i64) -> Result<()> {
+        self.take_staked(amount)?;
         self.pending = self
             .pending
             .checked_add(amount)

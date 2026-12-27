@@ -15,6 +15,9 @@ func codeHash(code []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// canMove is whether a program can move stakes. It writes the name of every instruction into its log.
+func canMove(code []byte) bool { return bytes.Contains(code, []byte("Instruction: MoveStake")) }
+
 // programVersion is the SBPF version of a program file. It is in the flags of its header.
 func programVersion(file []byte) (uint32, error) {
 	const flags = 48

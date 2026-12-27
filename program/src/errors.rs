@@ -22,15 +22,15 @@ pub enum StakingError {
     /// that isn't on the list in `check_mint`.
     #[msg("TINY must have 6 decimals and no mint authority, and must not freeze, move, tax or block the vault")]
     UnsupportedMint,
-    /// `mint_ram` and `stake`, while paused, and `set_target` when it raises the target
+    /// `mint_ram`, `stake` and `move_stake`, while paused, and `set_target` when it raises the target
     /// then. Nothing that lets people out gives this.
     #[msg("Minting and staking are paused")]
     Paused,
-    /// `mint_ram`, `burn_ram`, `stake` and `unstake` with an amount of 0, and `unlock` and
+    /// `mint_ram`, `burn_ram`, `stake`, `unstake` and `move_stake` with an amount of 0, and `unlock` and
     /// `withdraw` when nothing is cooling down.
     #[msg("Amount must be greater than zero")]
     ZeroAmount,
-    /// `unstake`: more than the position has staked. What cools down doesn't count.
+    /// `unstake` and `move_stake`: more than the position has staked. What cools down doesn't count.
     #[msg("Not enough staked RAM")]
     InsufficientStake,
     /// `withdraw` and `unlock`, before the wait is over.
@@ -66,8 +66,8 @@ pub enum StakingError {
     /// new wait would lock it again.
     #[msg("Take out what has finished cooling down first")]
     ClaimFirst,
-    /// `stake` and `unstake`: the position would hold less than `MIN_STAKE`, but not
-    /// nothing.
+    /// `stake`, `unstake` and `move_stake`: a position would hold less than `MIN_STAKE`, but
+    /// not nothing.
     #[msg("A position must hold at least 0.01 RAM")]
     StakeTooSmall,
     /// `burn_ram`: less TINY than the caller's `min_tiny`. The burn can't be undone, and may

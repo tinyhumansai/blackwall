@@ -7,6 +7,8 @@ use super::*;
 pub const COOLDOWN: i64 = 2 * staking::MIN_COOLDOWN_SECS;
 /// The time on a new chain, in Unix seconds.
 pub const START: i64 = 1_700_000_000;
+/// A UTC day, in seconds.
+pub const DAY: i64 = 24 * 60 * 60;
 /// Decimals of the test mint of TINY.
 pub const DECIMALS: u8 = 6;
 /// All the TINY there is before any `user`, in base units: 974M TINY.

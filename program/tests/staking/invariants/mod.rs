@@ -30,8 +30,8 @@ const AGENTS: usize = 3;
 const LOCKS: usize = 3;
 
 /// Actions of `World::step`, the ones that open and close accounts more often.
-const OFTEN: [usize; 23] = [
-    0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12,
+const OFTEN: [usize; 26] = [
+    0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12, 13, 13, 13,
 ];
 
 /// A lock or a position. `None` in the model is an account that doesn't exist.
@@ -57,6 +57,9 @@ impl Held {
     }
 }
 
+/// What came to a position: how much each time, and from when it counts.
+type Came = Vec<(u64, i64)>;
+
 /// The chain, and what the model says must be on it. Amounts are base units.
 struct World {
     /// The chain.
@@ -67,6 +70,9 @@ struct World {
     agents: [Pubkey; AGENTS],
     /// Each user's position for each agent.
     stakes: [[Option<Held>; AGENTS]; USERS],
+    /// What came to each position from others and may not count yet. In full: the
+    /// program only keeps two days of it.
+    arrivals: [[Option<Came>; AGENTS]; USERS],
     /// The locks each user minted that are open.
     locks: [[Option<Held>; LOCKS]; USERS],
     /// The ids of those. One that closed keeps its id here until the next one opens.
@@ -92,6 +98,7 @@ impl World {
             users,
             agents,
             stakes: Default::default(),
+            arrivals: Default::default(),
             locks: Default::default(),
             ids: Default::default(),
             minted: 0,
@@ -110,7 +117,7 @@ fn the_invariants_hold_over_a_random_sequence() {
     ] {
         let mut world = World::new(kind);
         let mut rng = Rng(seed);
-        let mut done = [0usize; 13];
+        let mut done = [0usize; 14];
         let mut closed = [0usize; 2];
         for _ in 0..5_000 {
             let action = OFTEN[rng.below(OFTEN.len() as u64) as usize];

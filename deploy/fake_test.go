@@ -33,8 +33,12 @@ type fakeChain struct {
 	genesis solana.Hash
 	address string
 	height  uint64
+	// hashes counts the blockhashes it gave.
+	hashes int
 	// slot goes up whenever someone asks for it. Programs are deployed in slot 7.
 	slot uint64
+	// waited is called when the tool asks for the slot, which it does just before it upgrades.
+	waited func()
 	// others does the instructions of any other program.
 	others func(program solana.PublicKey, accounts solana.AccountMetaSlice, data []byte)
 }
@@ -96,15 +100,19 @@ func (f *fakeChain) do(method string, params []json.RawMessage) (int, any) {
 		return 0, rent(size)
 	case "getSlot":
 		f.slot++
+		if f.waited != nil {
+			f.waited()
+		}
 		return 0, f.slot
 	case "getBlockHeight":
 		return 0, f.height
 	case "getLatestBlockhash":
+		f.hashes++
 		last := f.height + 150
 		if f.expired {
 			last = f.height - 1
 		}
-		return 0, at(map[string]any{"blockhash": solana.Hash{1}.String(), "lastValidBlockHeight": last})
+		return 0, at(map[string]any{"blockhash": solana.Hash{1, byte(f.hashes), byte(f.hashes >> 8)}.String(), "lastValidBlockHeight": last})
 	case "getAccountInfo":
 		a := f.accounts[key(f.t, params[0])]
 		if a == nil || a.lamports == 0 {
@@ -129,6 +137,7 @@ func (f *fakeChain) do(method string, params []json.RawMessage) (int, any) {
 		}
 		return 0, found
 	case "simulateTransaction":
+		f.unsigned(params)
 		if f.fails != "" {
 			return 0, at(map[string]any{"err": f.fails, "logs": []string{"Program log: " + f.fails}})
 		}
@@ -148,6 +157,27 @@ func (f *fakeChain) do(method string, params []json.RawMessage) (int, any) {
 	}
 	f.t.Errorf("the tool asked for %s", method)
 	return http.StatusNotImplemented, nil
+}
+
+// unsigned complains about a signature in a simulation: whoever gets one can send the transaction.
+func (f *fakeChain) unsigned(params []json.RawMessage) {
+	var raw string
+	var how struct{ SigVerify bool }
+	_ = json.Unmarshal(params[0], &raw)
+	_ = json.Unmarshal(params[1], &how)
+	tx, err := solana.TransactionFromBase64(raw)
+	if err != nil {
+		f.t.Error(err)
+		return
+	}
+	if len(tx.Signatures) != int(tx.Message.Header.NumRequiredSignatures) || how.SigVerify {
+		f.t.Errorf("a simulation with %d signatures, checked: %t", len(tx.Signatures), how.SigVerify)
+	}
+	for _, signature := range tx.Signatures {
+		if signature != (solana.Signature{}) {
+			f.t.Error("a simulation is signed")
+		}
+	}
 }
 
 func (f *fakeChain) send(params []json.RawMessage) (int, any) {
@@ -224,11 +254,56 @@ func (f *fakeChain) run(program solana.PublicKey, a solana.AccountMetaSlice, dat
 			f.accounts[code] = &fakeAccount{rent(codeHeader + number(4)), loader, full}
 			copy(f.account(prog).data, append([]byte{2, 0, 0, 0}, code[:]...))
 			delete(f.accounts, buffer)
+		case 3: // Upgrade
+			f.upgrade(a)
 		case 5: // Close
 			f.account(a[1].PublicKey).lamports += f.account(a[0].PublicKey).lamports
 			delete(f.accounts, a[0].PublicKey)
+		case 6: // ExtendProgram
+			more, code := binary.LittleEndian.Uint32(data[4:]), f.deployable(a[0].PublicKey)
+			if more < 10_240 {
+				f.t.Errorf("extended by %d bytes", more)
+			}
+			code.data = append(code.data, make([]byte, more)...)
+			f.account(a[3].PublicKey).lamports -= rent(uint64(len(code.data))) - code.lamports
+			code.lamports = rent(uint64(len(code.data)))
 		}
 	}
+}
+
+// deployable is the code of a program, which the loader changes once in a slot. It takes the slot.
+func (f *fakeChain) deployable(key solana.PublicKey) *fakeAccount {
+	code := f.accounts[key]
+	if last := binary.LittleEndian.Uint64(code.data[4:]); f.slot <= last {
+		f.t.Errorf("deployed in slot %d and again in slot %d", last, f.slot)
+	}
+	// The next slots that the tool sees are the same one.
+	f.slot += 3
+	binary.LittleEndian.PutUint64(code.data[4:], f.slot)
+	return code
+}
+
+// upgrade puts a buffer in a program's place. Since SIMD-0433 the account gets the new size too.
+func (f *fakeChain) upgrade(a solana.AccountMetaSlice) {
+	code, buffer := f.deployable(a[0].PublicKey), f.accounts[a[2].PublicKey]
+	program, key := f.accounts[a[1].PublicKey], a[6].PublicKey
+	if !bytes.Equal(program.data[4:], a[0].PublicKey[:]) || !a[6].IsSigner || !bytes.Equal(code.data[13:codeHeader], key[:]) ||
+		!bytes.Equal(buffer.data[5:bufferHeader], key[:]) {
+		f.t.Errorf("an upgrade with %v", a)
+	}
+	size := len(code.data)
+	if f.accounts[elfLength] != nil {
+		size = codeHeader + len(buffer.data) - bufferHeader
+	} else if size-codeHeader < len(buffer.data)-bufferHeader {
+		f.t.Error("the account is too small for the new code")
+		return
+	}
+	full := make([]byte, size)
+	copy(full, code.data[:codeHeader])
+	copy(full[codeHeader:], buffer.data[bufferHeader:])
+	f.account(a[3].PublicKey).lamports += buffer.lamports + code.lamports - rent(uint64(size))
+	code.data, code.lamports = full, rent(uint64(size))
+	delete(f.accounts, a[2].PublicKey)
 }
 
 func rent(size uint64) uint64 { return (size + 128) * 6960 }

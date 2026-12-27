@@ -748,6 +748,207 @@
       ]
     },
     {
+      "name": "move_stake",
+      "docs": [
+        "Moves staked RAM from one agent to another, without the cooldown. It stops counting for",
+        "the first at once, and counts for the second from the next midnight UTC that is more than",
+        "an hour away.",
+        "",
+        "- `amount`: RAM to move, in base units. It must leave at least 0.01 RAM, or nothing, and",
+        "the other position must then hold at least 0.01 RAM."
+      ],
+      "discriminator": [
+        43,
+        206,
+        117,
+        102,
+        141,
+        152,
+        218,
+        230
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "docs": [
+            "Whose RAM it is and stays. Signs: neither agent can move it. Writable, because it pays the",
+            "rent of what is new and gets that of what closes."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "agent",
+          "docs": [
+            "The wallet that gets the inference from now on. It doesn't sign, as in `stake`.",
+            ""
+          ]
+        },
+        {
+          "name": "config",
+          "docs": [
+            "The program's settings, for the pause. Not writable: `total_staked` stays as it is."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "from",
+          "docs": [
+            "The owner's position that it leaves. The signer's address is in the seeds, so nobody can",
+            "pass another's."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  107,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "from.agent",
+                "account": "Position"
+              }
+            ]
+          }
+        },
+        {
+          "name": "from_arrival",
+          "docs": [
+            "What came to that position before, if it has such an account. The program's own address",
+            "stands for none. Leaving out one that is there only makes RAM count later than it could."
+          ],
+          "writable": true,
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  114,
+                  114,
+                  105,
+                  118,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "from.agent",
+                "account": "Position"
+              }
+            ]
+          }
+        },
+        {
+          "name": "to",
+          "docs": [
+            "The owner's position for the new agent, created if there is none open. As in `stake`,",
+            "`init_if_needed` is safe here: an open one is added to, never reset. It can't be `from`:",
+            "Anchor refuses the same account in both places, so nothing moves to the agent it is",
+            "staked for already."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  107,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "agent"
+              }
+            ]
+          }
+        },
+        {
+          "name": "to_arrival",
+          "docs": [
+            "From when that RAM counts there. Created if needed, and then kept for the next time."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  114,
+                  114,
+                  105,
+                  118,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "account",
+                "path": "agent"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "docs": [
+            "Creates the accounts."
+          ],
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "propose_authority",
       "docs": [
         "Names who can take over as the authority. Nothing changes until they accept.",
@@ -1659,6 +1860,19 @@
   ],
   "accounts": [
     {
+      "name": "Arrival",
+      "discriminator": [
+        144,
+        243,
+        104,
+        195,
+        112,
+        196,
+        94,
+        44
+      ]
+    },
+    {
       "name": "Config",
       "discriminator": [
         155,
@@ -1723,6 +1937,19 @@
         152,
         103,
         85
+      ]
+    },
+    {
+      "name": "StakeMoved",
+      "discriminator": [
+        229,
+        213,
+        90,
+        235,
+        88,
+        242,
+        57,
+        27
       ]
     },
     {
@@ -1915,6 +2142,65 @@
   ],
   "types": [
     {
+      "name": "Arrival",
+      "docs": [
+        "What a position got from others and doesn't count yet, at `[b\"arrival\", owner, agent]`. On a",
+        "UTC day a position counts for its `staked`, less what is here for a later day, and never for",
+        "less than nothing.",
+        "",
+        "It is as long as a `Position` and has the agent and the owner in the same places. So one",
+        "question to the chain gives both, as they were at one moment. A reader that doesn't know this",
+        "type and checks the first 8 bytes stops, and doesn't count RAM too early."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "agent",
+            "docs": [
+              "Who gets the inference, as in the position."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "docs": [
+              "Whose RAM it is, as in the position."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "RAM that counts from `counts_from`, in base units."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "earlier",
+            "docs": [
+              "RAM that counts from the day before `counts_from`, in base units."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "counts_from",
+            "docs": [
+              "When `amount` starts to count: the start of a UTC day, in Unix seconds."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "docs": [
+              "Bump of this account's address."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "Config",
       "docs": [
         "Settings and the staked total, at `[b\"config\"]`. This address is also the authority of",
@@ -2095,7 +2381,8 @@
           {
             "name": "staked",
             "docs": [
-              "RAM that counts for `agent`, in base units."
+              "RAM that counts for `agent`, in base units. What came from another agent is in here too,",
+              "and may count only from a later day: see `Arrival`."
             ],
             "type": "u64"
           },
@@ -2213,6 +2500,59 @@
               "TINY locked."
             ],
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "StakeMoved",
+      "docs": [
+        "`move_stake` moved staked RAM from one agent to another."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "docs": [
+              "Whose RAM it is."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "from",
+            "docs": [
+              "Who it counted for until now."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "to",
+            "docs": [
+              "Who it counts for from `counts_from`."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "RAM moved."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "staked_after",
+            "docs": [
+              "RAM now staked in the position for `to`, with this and any that doesn't count yet."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "counts_from",
+            "docs": [
+              "When `amount` starts to count for `to`: the start of a UTC day, in Unix seconds."
+            ],
+            "type": "i64"
           }
         ]
       }

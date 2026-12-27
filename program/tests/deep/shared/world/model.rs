@@ -22,6 +22,14 @@ pub struct Stake {
     pub unlock_at: i64,
 }
 
+/// What came to a position from others.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Came {
+    pub amount: u64,
+    pub earlier: u64,
+    pub counts_from: i64,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Locked {
     pub locked: u64,
@@ -50,6 +58,7 @@ pub struct Model {
     pub tiny: [u64; USERS],
     pub ram: [u64; USERS],
     pub stakes: [[Option<Stake>; AGENTS]; USERS],
+    pub came: [[Option<Came>; AGENTS]; USERS],
     pub locks: [Option<Locked>; LOCKS],
     /// The id of each lock, or of the last one there, or of one that could be next.
     pub ids: [u64; LOCKS],
@@ -90,6 +99,7 @@ impl Model {
     pub fn exists(&self, place: Place) -> bool {
         match place {
             Place::Position(u, a) => self.stakes[u][a].is_some(),
+            Place::Arrival(u, a) => self.came[u][a].is_some(),
             Place::Lock(n) | Place::Nft(n) => self.locks[n].is_some(),
             Place::Slot(n, s) => self.slots[n].0[s].is_some(),
         }
@@ -268,6 +278,68 @@ impl Model {
                 held.unlock_at = self.now + self.cooldown;
                 self.total_staked -= amount;
                 self.stakes[u][a] = Some(held);
+            }
+            Op::Move {
+                u,
+                a,
+                b,
+                amount,
+                told,
+            } => {
+                let mut from =
+                    self.stakes[u][a].ok_or_else(|| self.missing(Place::Position(u, a)))?;
+                let mut left = self.came[u][a];
+                if told && left.is_none() {
+                    return Err(self.missing(Place::Arrival(u, a)));
+                }
+                if a == b {
+                    return Err(DUPLICATE);
+                }
+                if self.paused {
+                    return no(E::Paused);
+                }
+                if amount == 0 {
+                    return no(E::ZeroAmount);
+                }
+                if amount > from.staked {
+                    return no(E::InsufficientStake);
+                }
+                from.staked -= amount;
+                let mut to = self.stakes[u][b].unwrap_or_default();
+                to.staked += amount;
+                if (1..MIN_STAKE).contains(&from.staked) || to.staked < MIN_STAKE {
+                    return no(E::StakeTooSmall);
+                }
+                // The first midnight that isn't within the hour.
+                let mut midnight = 0;
+                while midnight <= self.now + 60 * 60 {
+                    midnight += ((self.now - midnight) / DAY).max(1) * DAY;
+                }
+                let came = self.came[u][b].get_or_insert_default();
+                *came = match (midnight - came.counts_from) / DAY {
+                    0 => Came {
+                        amount: came.amount + amount,
+                        ..*came
+                    },
+                    days => Came {
+                        amount,
+                        earlier: if days == 1 { came.amount } else { 0 },
+                        counts_from: midnight,
+                    },
+                };
+                if let Some(left) = left.as_mut().filter(|_| told) {
+                    let both = (left.amount + left.earlier).saturating_sub(amount);
+                    left.earlier = left.earlier.min(both);
+                    left.amount = both - left.earlier;
+                }
+                if from.staked == 0 && told {
+                    left = None;
+                }
+                self.came[u][a] = left;
+                self.stakes[u][b] = Some(to);
+                self.stakes[u][a] = (from.staked + from.pending > 0).then_some(from);
+                self.created(Place::Position(u, b));
+                self.created(Place::Arrival(u, b));
             }
             Op::Withdraw { u, a } => {
                 let mut held =

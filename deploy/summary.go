@@ -5,7 +5,7 @@ import "context"
 // summary shows what is on chain now, and what it took to get there.
 func (w *work) summary(ctx context.Context) error {
 	p := w.project
-	file, err := w.builds.file()
+	file, err := w.file()
 	if err != nil {
 		return err
 	}

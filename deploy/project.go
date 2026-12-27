@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -28,13 +29,24 @@ type project struct {
 	locksName, locksURI string
 }
 
+// readProject reads the files that are checked out.
 func readProject(repo string) (project, error) {
+	return projectFrom(func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(repo, name)) })
+}
+
+// committedProject reads the files of a commit. What is deployed is built from one, whatever is checked
+// out.
+func committedProject(ctx context.Context, repo, commit string) (project, error) {
+	return projectFrom(func(name string) ([]byte, error) { return gitBytes(ctx, repo, "show", commit+":"+name) })
+}
+
+func projectFrom(read func(name string) ([]byte, error)) (project, error) {
 	var p project
-	lib, err := os.ReadFile(filepath.Join(repo, idSource))
+	lib, err := read(idSource)
 	if err != nil {
 		return p, err
 	}
-	constants, err := os.ReadFile(filepath.Join(repo, constantSource))
+	constants, err := read(constantSource)
 	if err != nil {
 		return p, err
 	}

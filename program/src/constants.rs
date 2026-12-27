@@ -20,6 +20,8 @@ pub const RAM_SEED: &[u8] = b"ram-1g6QKfdsP";
 pub const RAM_VAULT_SEED: &[u8] = b"ram_vault";
 /// First seed of a `Position`, before the owner's and the agent's address.
 pub const STAKE_SEED: &[u8] = b"stake";
+/// First seed of an `Arrival`, before the owner's and the agent's address.
+pub const ARRIVAL_SEED: &[u8] = b"arrival";
 /// First seed of a `Lock`, before the mint of its NFT.
 pub const LOCK_SEED: &[u8] = b"lock";
 /// First seed of the mint of a lock's NFT, before the minter's address and the id they chose.
@@ -77,6 +79,13 @@ pub const LOCK_COLLECTION_MAX_SIZE: u64 = u64::MAX;
 /// the same RAM could earn for two agents on one day. The extra hour is for clocks and
 /// caches.
 pub const MIN_COOLDOWN_SECS: i64 = 25 * 60 * 60;
+/// A UTC day, in seconds. The server gives allowances by these.
+pub const DAY_SECS: i64 = 24 * 60 * 60;
+/// How long before midnight UTC RAM has to move to count from then, in seconds: an hour. Later in
+/// the day it counts from the midnight after. It is the same hour that `MIN_COOLDOWN_SECS` has on
+/// top of a day, and for the same: clocks and caches.
+pub const MOVE_MARGIN_SECS: i64 = 60 * 60;
+const _: () = assert!(DAY_SECS + MOVE_MARGIN_SECS == MIN_COOLDOWN_SECS);
 /// Longest wait, in seconds: 14 days. The authority can't make anyone who leaves wait
 /// longer than this.
 pub const MAX_COOLDOWN_SECS: i64 = 14 * 24 * 60 * 60;

@@ -53,6 +53,11 @@ pub fn position_key(owner: &Pubkey, agent: &Pubkey) -> Pubkey {
     pda(&[staking::STAKE_SEED, owner.as_ref(), agent.as_ref()])
 }
 
+/// What came to the position of `owner` for `agent` from other agents.
+pub fn arrival_key(owner: &Pubkey, agent: &Pubkey) -> Pubkey {
+    pda(&[staking::ARRIVAL_SEED, owner.as_ref(), agent.as_ref()])
+}
+
 /// An id as `mint_ram` wants it: the time in Unix seconds, then 32 bits to tell apart what
 /// one minter opens in the same second.
 pub fn id_at(time: i64, number: u32) -> u64 {

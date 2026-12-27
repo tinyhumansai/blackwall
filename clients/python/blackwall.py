@@ -166,17 +166,19 @@ def check_launch(txs, mint, name, symbol, buy, fee_bps):
 
 
 def check_stake(tx, name, agent=ME, ram=None, max_tiny=None, min_tiny=None,
-                nft=None):
+                nft=None, to=None):
     """One call, with exactly these amounts and accounts, and nothing else.
-    `nft` is the lock's NFT."""
+    `nft` is the lock's NFT, and `to` the agent that a stake moves to."""
     discs = {"mint_ram": [246, 228, 27, 219, 218, 146, 202, 117],
              "burn_ram": [250, 238, 61, 9, 113, 16, 165, 63],
              "unlock": [101, 155, 40, 21, 158, 189, 56, 203],
              "stake": [206, 176, 202, 18, 200, 209, 179, 108],
              "unstake": [90, 95, 107, 42, 205, 124, 50, 225],
-             "withdraw": [183, 18, 70, 156, 148, 109, 161, 34]}
+             "withdraw": [183, 18, 70, 156, 148, 109, 161, 34],
+             "move_stake": [43, 206, 117, 102, 141, 152, 218, 230]}
     amounts = {"mint_ram": [ram, max_tiny], "burn_ram": [ram, min_tiny],
-               "stake": [ram], "unstake": [ram]}.get(name, [])
+               "stake": [ram], "unstake": [ram],
+               "move_stake": [ram]}.get(name, [])
     steps = parts(tx)
     calls = [(accounts, data) for program, accounts, data in steps
              if program == STAKING]
@@ -188,8 +190,8 @@ def check_stake(tx, name, agent=ME, ram=None, max_tiny=None, min_tiny=None,
         struct.pack("<Q", n) for n in amounts)
     need(data == want, "wrong instruction or amount")
     need(accounts[0] == ME, "wrong owner")
-    if name == "stake":
-        need(accounts[1] == agent, "wrong agent")
+    if name in ("stake", "move_stake"):
+        need(accounts[1] == (agent if name == "stake" else to), "wrong agent")
 
     # TINY's token program is only in the accounts of these two calls.
     at = {"mint_ram": 11, "unlock": 8}.get(name)
@@ -205,6 +207,15 @@ def check_stake(tx, name, agent=ME, ram=None, max_tiny=None, min_tiny=None,
     # Only these calls are about a lock.
     lock, my_nft = (pda(STAKING, b"lock", nft), ata(ME, nft, TOKEN_2022)) \
         if name in ("mint_ram", "burn_ram", "unlock") else (None, None)
+    if name == "move_stake":
+        # What came to the first stake by earlier moves. The program's address
+        # stands for nothing, and can only make less RAM count.
+        came = STAKING if accounts[4:5] == [STAKING] else \
+            pda(STAKING, b"arrival", ME, agent)
+        moved = [ME, to, config, position, came, pda(STAKING, b"stake", ME, to),
+                 pda(STAKING, b"arrival", ME, to), SYSTEM]
+    else:
+        moved = None
     my_tiny, my_ram = ata(ME, TINY, token), ata(ME, RAM, TOKEN_2022)
     need(accounts == {
         "mint_ram": [ME, config, nft, lock, my_nft, collection, TINY, vault, my_tiny,
@@ -216,6 +227,7 @@ def check_stake(tx, name, agent=ME, ram=None, max_tiny=None, min_tiny=None,
                   TOKEN_2022, SYSTEM],
         "unstake": [ME, config, position],
         "withdraw": [ME, config, position, RAM, ram_vault, my_ram, TOKEN_2022],
+        "move_stake": moved,
     }[name], "wrong accounts")
 
     # It may first create your own account for the token you receive.
@@ -249,13 +261,16 @@ def show_launch(txs, mint, name, symbol, buy, fee_bps, links):
              "Blackwall's server picked that number")
 
 
-def show_stake(name, agent, ram, max_tiny, min_tiny, nft):
+def show_stake(name, agent, ram, max_tiny, min_tiny, nft, to):
     lines = [name + ("" if ram is None else f" {readable(ram)} RAM")]
     if max_tiny is not None:
         lines.append(f"lock at most {readable(max_tiny)} TINY")
     if min_tiny is not None:
         lines.append(f"free at least {readable(min_tiny)} TINY")
-    show(*lines, f"for the lock of NFT {nft}" if nft else f"for the agent {agent}")
+    if to is not None:
+        lines.append(f"to the agent {to}")
+    show(*lines, f"for the lock of NFT {nft}" if nft else
+         f"{'for' if to is None else 'from'} the agent {agent}")
 
 
 def sign(tx):
@@ -378,11 +393,13 @@ def launch(name, symbol, description, image, buy_tiny=0, creator_fee_bps=0,
 
 
 def order(path, name, agent=ME, ram=None, max_tiny=None, min_tiny=None,
-          nft=None):
+          nft=None, to=None):
     """Ask for a transaction, check it, sign it and send it."""
     body = {"owner": ME}
     if name in ("stake", "unstake", "withdraw"):
         body["agent"] = agent
+    if to is not None:
+        body.update({"from": agent, "to": to})
     if ram is not None:
         body["ram" if name.endswith("_ram") else "amount"] = str(ram)
     if max_tiny is not None:
@@ -395,8 +412,8 @@ def order(path, name, agent=ME, ram=None, max_tiny=None, min_tiny=None,
     tx = decode(answer["transaction"])
     if name == "mint_ram":
         nft = answer["nft"]  # check_stake refuses any but the one it must be
-    check_stake(tx, name, agent, ram, max_tiny, min_tiny, nft)
-    show_stake(name, agent, ram, max_tiny, min_tiny, nft)
+    check_stake(tx, name, agent, ram, max_tiny, min_tiny, nft, to)
+    show_stake(name, agent, ram, max_tiny, min_tiny, nft, to)
     return send(sign(tx))
 
 
@@ -491,6 +508,13 @@ def unstake(ram, agent=ME):
     return order("/api/unstake", "unstake", agent, ram)
 
 
+def move(ram, to, agent=ME):
+    """Move staked RAM to another agent, without a cooldown. It stops counting
+    for this one at once, and counts for the other from 00:00 UTC. Fails while
+    /api/ram says that "moves" is false."""
+    return order("/api/stake/move", "move_stake", agent, ram, to=to)
+
+
 def withdraw(agent=ME):
     """Take out the RAM that has finished its cooldown."""
     return order("/api/withdraw", "withdraw", agent)
@@ -561,6 +585,9 @@ def main(args=None):
     command(stake, "stake", "Stake RAM", ram=whole, agent=agent)
     command(unstake, "unstake", "Unstake RAM. Starts its cooldown",
             ram=whole, agent=agent)
+    command(move, "move", "Move staked RAM to another agent", ram=whole,
+            to={**text, "help": "the wallet it is to be staked for"},
+            agent=agent)
     command(withdraw, "withdraw", "Take out RAM after its cooldown", agent=agent)
     command(token, "token", "A bearer token for /v1, valid for 24 hours")
 

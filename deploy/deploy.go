@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -92,34 +91,15 @@ func createProgram(ctx context.Context, c *chain, id solana.PublicKey) ([]solana
 // compareProgram reports whether the program is there. It is an error if it is there but
 // isn't exactly the file, or can't be upgraded by our key.
 func compareProgram(ctx context.Context, c *chain, id solana.PublicKey, file []byte) (bool, error) {
-	account, err := c.account(ctx, id)
-	if err != nil || account == nil || account.Owner == solana.SystemProgramID {
+	there, err := readCode(ctx, c, id)
+	if err != nil || there == nil {
 		return false, err
 	}
-	if account.Owner != loader {
-		return false, errors.New("another kind of account is at the program's address")
+	if !there.is(file) {
+		return false, fmt.Errorf("the program on chain (sha256 %s) is not our file (%s). Only the upgrade step replaces one", codeHash(there.code), codeHash(file))
 	}
-	address, err := codeAddress(id)
-	if err != nil {
-		return false, err
-	}
-	holder, err := c.account(ctx, address)
-	if err != nil {
-		return false, err
-	}
-	if holder == nil || holder.Owner != loader {
-		return false, errClosed
-	}
-	code, authority, err := programCode(holder.Data.GetBinary())
-	if err != nil {
-		return false, err
-	}
-	// Room to grow is filled with zeros.
-	if len(code) < len(file) || !bytes.Equal(code[:len(file)], file) || len(bytes.Trim(code[len(file):], "\x00")) != 0 {
-		return false, fmt.Errorf("the program on chain (sha256 %s) is not our file (%s). This tool never replaces one", codeHash(code), codeHash(file))
-	}
-	if authority != c.key.PublicKey() {
-		return false, fmt.Errorf("the program on chain is ours, but %s can upgrade it", authority)
+	if err := there.ours(c); err != nil {
+		return false, fmt.Errorf("the program on chain is our file, but %w", err)
 	}
 	c.say("  the program on chain is our file, byte for byte")
 	return true, nil

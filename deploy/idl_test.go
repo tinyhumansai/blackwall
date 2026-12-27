@@ -13,8 +13,9 @@ import (
 
 // metadata does what the program that keeps interfaces does with the instructions the tool sends.
 func (l launch) metadata(a solana.AccountMetaSlice, data []byte) {
-	t, kept := l.fake.t, l.fake.account(idlAddress(l.p.program))
-	if a[0].PublicKey != idlAddress(l.p.program) || a[1].PublicKey != l.key.PublicKey() || !a[1].IsSigner {
+	t, kept := l.fake.t, l.fake.account(a[0].PublicKey)
+	first, next := idlAddress(l.p.program), nextIDLAddress(l.p.program)
+	if a[0].PublicKey != first && a[0].PublicKey != next || a[1].PublicKey != l.key.PublicKey() || !a[1].IsSigner {
 		t.Errorf("accounts %v", a)
 	}
 	switch data[0] {
@@ -38,13 +39,28 @@ func (l launch) metadata(a solana.AccountMetaSlice, data []byte) {
 		}
 		copy(kept.data[at:], data[5:])
 	case 1:
-		if len(data) != 21 || kept.data[0] != 1 {
+		if len(data) != 21 || kept.data[0] != 1 || a[0].PublicKey != first {
 			t.Errorf("initialized with %d bytes", len(data))
 		}
 		kept.data[0] = 2
 		clear(kept.data[33:65])
 		copy(kept.data[83:], data[17:21])
 		binary.LittleEndian.PutUint32(kept.data[87:], uint32(len(kept.data)-96))
+	case 3:
+		from := l.fake.accounts[a[2].PublicKey]
+		if len(data) != 5 || kept.data[0] != 2 || a[2].PublicKey != next || from.data[0] != 1 || a[3].PublicKey != l.p.program {
+			t.Errorf("replaced with %v", a)
+		}
+		copy(kept.data[83:], data[1:5])
+		kept.data = append(kept.data[:96:96], from.data[96:]...)
+		binary.LittleEndian.PutUint32(kept.data[87:], uint32(len(kept.data)-96))
+	case 6:
+		if a[0].PublicKey == first && kept.data[0] == 2 || a[4].PublicKey != l.key.PublicKey() {
+			t.Errorf("closed with %v", a)
+		}
+		l.fake.account(a[4].PublicKey).lamports += kept.lamports
+		delete(l.fake.accounts, a[0].PublicKey)
+		return
 	default:
 		t.Errorf("instruction %d", data[0])
 	}
@@ -77,8 +93,70 @@ func TestTheInterfaceIsPublishedOnce(t *testing.T) {
 	if err := publishIDL(ctx, l.chain, l.p.program, file); err != nil || len(l.fake.sent) != sent {
 		t.Errorf("a second time: %v", err)
 	}
-	if err := publishIDL(ctx, l.chain, l.p.program, interfaceFile()); err == nil || len(l.fake.sent) != sent {
-		t.Errorf("another interface is there: %v", err)
+}
+
+func TestAnotherInterfaceReplacesTheOldOne(t *testing.T) {
+	old, file := interfaceFile(), append(interfaceFile(), interfaceFile()...)
+	for _, files := range [][2][]byte{{old, file}, {file, old}} {
+		// 0 is all in one go. The others stop after that many transactions.
+		for stop := range 9 {
+			l := newLaunch(t)
+			if err := publishIDL(ctx, l.chain, l.p.program, files[0]); err != nil {
+				t.Fatal(err)
+			}
+			kept, before := l.fake.account(idlAddress(l.p.program)), len(l.fake.sent)
+			if stop > 0 {
+				l.fake.answer = func(n int) int {
+					if n > before+stop {
+						return 403
+					}
+					return 0
+				}
+				_ = publishIDL(ctx, l.chain, l.p.program, files[1])
+				// Until the last moment explorers read an interface that is whole.
+				got, err := readIDL(kept.data)
+				if err != nil || !bytes.Equal(got, files[0]) && !bytes.Equal(got, files[1]) {
+					t.Fatalf("after %d: a broken interface: %v", stop, err)
+				}
+				l.fake.answer = nil
+				l.rpc, _ = newClient(l.fake.address, pace{tries: 1})
+			}
+			if err := publishIDL(ctx, l.chain, l.p.program, files[1]); err != nil {
+				t.Fatalf("after %d: %v", stop, err)
+			}
+			if got, err := readIDL(kept.data); err != nil || !bytes.Equal(got, files[1]) {
+				t.Errorf("after %d: %v", stop, err)
+			}
+			if l.fake.accounts[nextIDLAddress(l.p.program)] != nil {
+				t.Errorf("after %d: the buffer keeps its SOL", stop)
+			}
+		}
+	}
+}
+
+// An earlier run can have left the start of an interface that nobody wants any more.
+func TestTheStartOfAnotherInterfaceIsThrownAway(t *testing.T) {
+	l, short := newLaunch(t), interfaceFile()
+	if err := publishIDL(ctx, l.chain, l.p.program, interfaceFile()); err != nil {
+		t.Fatal(err)
+	}
+	before := len(l.fake.sent)
+	l.fake.answer = func(n int) int {
+		if n > before+5 {
+			return 403
+		}
+		return 0
+	}
+	if err := publishIDL(ctx, l.chain, l.p.program, append(append(interfaceFile(), interfaceFile()...), interfaceFile()...)); !errors.Is(err, errRefused) {
+		t.Fatal(err)
+	}
+	l.fake.answer = nil
+	l.rpc, _ = newClient(l.fake.address, pace{tries: 1})
+	if err := publishIDL(ctx, l.chain, l.p.program, short); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readIDL(l.fake.accounts[idlAddress(l.p.program)].data); err != nil || !bytes.Equal(got, short) {
+		t.Error(err)
 	}
 }
 
