@@ -51,6 +51,8 @@ Leave `-send` out first, and read what a step would do.
 | `publish` | Publishes `idl/staking.json`, writes the record of the build on chain, and has verify.osec.io build it |
 | `open` | Compares the bytes, the settings, the mints and the vaults, checks that the site's pages and server use these addresses, and ends the pause |
 | `summary` | Shows the addresses, transactions, costs and links |
+| `upgrade` | Replaces the program that is live. See below |
+| `refund` | Closes the buffers of uploads that nobody finishes, and gets their SOL back |
 | `retire` | Reports what an old deployment holds |
 
 **What it costs,** measured in the rehearsal, whose rent is 6,960 lamports a byte. `preflight` asks
@@ -69,6 +71,57 @@ any of them is missing, old, of the wrong type, or closed to other sites. `-lock
 NFT that the site knows. With `none`, only its answer for an unknown lock is checked.
 
 **A commit after the build** needs a new build, or `-commit` with the one that was built.
+
+## An upgrade
+
+The same key that deployed the program can replace its code. The address, the settings, locks,
+positions and vaults stay as they are.
+
+```sh
+go run . build
+go run . upgrade $D          # says what it costs, and sends nothing
+go run . upgrade $D -send
+go run . publish $D -send    # replaces the interface and the record, and has it verified
+```
+
+**The order matters** for the version that can move stakes. Once someone has moved RAM, a server that
+doesn't know about that fails for the agent it went to:
+
+1. The new server runs on every replica, with moves off. `upgrade` asks the site's `/api/ram` ten
+   times first, and stops if an answer lacks `moves` or says that they are on.
+2. `upgrade`, then `publish`.
+3. Turn moves on in the server. From step 2 on, never put back a server older than that of step 1.
+   Turning moves off is always safe.
+
+`upgrade` compares the program with the build and does nothing if they are the same. Otherwise it
+checks the addresses, the commit, who may upgrade, the server and the balance, and says which hash
+replaces which. Then it uploads, upgrades, compares every byte, and waits until the program can be
+called. Give `-app` too, and it also checks the addresses in the application.
+
+**It can be stopped at any point.** Until the last transaction the old program runs, and the next run
+goes on where this one stopped. To give up instead, `go run . refund $D -send` closes the buffer and
+pays its SOL back. It finds the buffer of every build in `target/verified`, and `-buffer` names
+another one.
+
+**What it costs.** Nearly all of it comes back. On mainnet, with its rent of December 2026 (2,575
+lamports a byte), a build of 586,448 bytes in the place of one of 554,128:
+
+| | SOL |
+| --- | --- |
+| The wallet must hold at least, or `upgrade` stops | 1.613940331, of which 0.1 is a reserve for `publish` |
+| The buffer, until the upgrade | 1.510528475 |
+| Comes back with the upgrade | 1.427304475 |
+| Stays as rent for 32,320 bytes more code | 0.083224000 |
+| Fees of the upload, if every part lands once | about 0.0034 |
+
+A stopped upload that is given up costs only its fees.
+
+**The size of the program's account.** Since SIMD-0433, which is active on mainnet, the upgrade gives
+the account the size of the new file and pays for it from the buffer. A chain without it needs the
+account extended first, by 10,240 bytes or more (SIMD-0431). Anyone may do that. `upgrade` reads which
+rule holds, because SIMD-0685 will remove the instruction. The loader changes a program once in a slot,
+and nobody can call the program for the rest of that slot. So people can see a failed transaction for
+less than a second, and a second time after an extension.
 
 ## Verification
 
@@ -103,5 +156,20 @@ PUBLIC_PROGRAMS=<folder> go test -tags rehearsal -run TestRehearsal -v -timeout 
 
 The folder holds `spl_program_metadata.so` and `otter_verify.so`, built from
 [program-metadata](https://github.com/solana-program/program-metadata) and
-[otter-verify](https://github.com/otter-sec/otter-verify) with `cargo build-sbf`. Everything it makes
+[otter-verify](https://github.com/otter-sec/otter-verify) with `cargo build-sbf`. Better still, take
+what runs on mainnet, with `solana program dump`. Everything it makes
 is in `target/rehearsal`. Delete that folder after a change to the program, or it tests the old one.
+
+A second rehearsal upgrades the live program. It puts mainnet's exact bytes at their real address, on
+a chain with throwaway keys, and makes locks, stakes and RAM that is cooling down. Then it stops the
+upgrade at every kind of transaction, gives it up once, and finishes it. All accounts must be the
+same afterwards, byte for byte, and everything must still work on them. To unlock and withdraw it
+copies the old accounts to a new chain with earlier times, as above.
+
+```sh
+LIVE_PROGRAM=<file> NEW_PROGRAM=<file> NEW_COMMIT=<commit> PUBLIC_PROGRAMS=<folder> \
+  go test -tags rehearsal -run TestUpgradeRehearsal -v -timeout 30m .
+```
+
+`TEST_VALIDATOR` names another `solana-test-validator`. It needs one of 4.4 or later for mainnet's
+rule about the account's size. `EXTEND=1` turns that off, and so rehearses the extension.

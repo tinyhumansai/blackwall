@@ -209,21 +209,29 @@ func (w *work) enoughToUpgrade(ctx context.Context, old *liveCode, file []byte) 
 	return w.has(has, needs)
 }
 
-// readsMoves makes sure that the site's server counts RAM that was moved. An older one fails for every
-// agent that someone moved RAM to.
+// asks is how often readsMoves asks, so that it finds a server that is still old among several.
+const asks = 10
+
+// readsMoves makes sure that every server of the site counts RAM that was moved, and doesn't offer moves
+// yet. An older one fails for every agent that someone moved RAM to.
 func (s site) readsMoves(ctx context.Context) error {
 	base, err := url.Parse(s.project.ramURI)
 	if err != nil {
 		return err
 	}
 	address := base.JoinPath("..", "api", "ram").String()
-	answer, body, err := s.ask(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return err
-	}
-	var says struct{ Moves *bool }
-	if answer.StatusCode != http.StatusOK || json.Unmarshal(body, &says) != nil || says.Moves == nil {
-		return fmt.Errorf("%s doesn't say \"moves\": the server is too old for the new program. Put the new one there first", address)
+	for range asks {
+		answer, body, err := s.ask(ctx, http.MethodGet, address, nil)
+		if err != nil {
+			return err
+		}
+		var says struct{ Moves *bool }
+		if answer.StatusCode != http.StatusOK || json.Unmarshal(body, &says) != nil || says.Moves == nil {
+			return fmt.Errorf("%s doesn't say \"moves\": a server is too old for the new program. Put the new one there first, on every replica", address)
+		}
+		if *says.Moves {
+			return fmt.Errorf("%s offers moves already, which the program can't do yet: turn them off until the upgrade is done", address)
+		}
 	}
 	return nil
 }

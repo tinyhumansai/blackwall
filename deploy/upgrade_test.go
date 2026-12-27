@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,7 +213,8 @@ func TestTheUpgradeStopsBeforeItCostsAnything(t *testing.T) {
 		"a server that can't read moves": {func(s *stage) {
 			s.answers["/api/ram"].body = `{"supply":"0"}`
 		}, "/api/ram"},
-		"no server": {func(s *stage) { s.answers["/api/ram"].status = 502 }, "/api/ram"},
+		"moves that are on already": {func(s *stage) { s.answers["/api/ram"].body = `{"moves":true}` }, "turn them off"},
+		"no server":                 {func(s *stage) { s.answers["/api/ram"].status = 502 }, "/api/ram"},
 		"a changed file": {func(s *stage) {
 			_ = os.WriteFile(filepath.Join(s.flags["repo"], "README.md"), []byte("x"), 0o644)
 		}, "README.md"},
@@ -234,5 +237,24 @@ func TestTheUpgradeStopsBeforeItCostsAnything(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.says) || len(s.fake.sent) != sent {
 			t.Errorf("%s: %v, %d sent", name, err, len(s.fake.sent)-sent)
 		}
+	}
+}
+
+// oneOld is a site with several servers, of which one is older.
+type oneOld struct{ asked *int }
+
+func (o oneOld) RoundTrip(r *http.Request) (*http.Response, error) {
+	*o.asked++
+	body := `{"moves":false}`
+	if *o.asked%3 == 0 {
+		body = `{"supply":"0"}`
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+func TestOneOldServerIsEnoughToStop(t *testing.T) {
+	s := site{client: &http.Client{Transport: oneOld{new(int)}}, project: project{ramURI: home + "/ram.json"}}
+	if err := s.readsMoves(ctx); err == nil || !strings.Contains(err.Error(), "every replica") {
+		t.Error(err)
 	}
 }
