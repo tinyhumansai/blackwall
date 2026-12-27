@@ -42,6 +42,7 @@ BUGS = {
     "mint-charges-less": (MINT, "        &accounts.owner,\n        tiny,", "        &accounts.owner,\n        tiny - 1,"),
     "mint-too-much-ram": (MINT, "        ),\n        ram,\n", "        ),\n        ram + 1,\n"),
     "mint-old-price": (MINT, "curve::cost(accounts.ram_mint.supply, ram,", "curve::cost(accounts.config.total_staked, ram,"),
+    "mint-takes-the-settings-sol": (MINT, "    issue_ram(accounts, ram)?;\n", "    accounts.config.sub_lamports(1)?;\n    accounts.lock.add_lamports(1)?;\n    issue_ram(accounts, ram)?;\n"),
     "mint-any-tiny": (MINT, ", has_one = tiny_mint", ""),
     "mint-any-vault": (MINT, TINY_VAULT, ""),
     "mint-any-ram-mint": (MINT, RAM_MINT, ""),

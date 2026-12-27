@@ -1,0 +1,182 @@
+//! What the authority can do.
+
+use std::mem::ManuallyDrop;
+
+use anchor_lang::{prelude::*, Discriminator};
+use staking::{instruction, Config};
+
+use crate::{accounts::*, proof, stubs::*, tokens::*};
+
+const CONFIG_LEN: usize = 8 + Config::INIT_SPACE;
+
+fn read(config: &AccountInfo) -> Config {
+    read_config(&mut &config.data.borrow()[..]).unwrap()
+}
+
+static mut GIVEN: [u8; 40] = [0; 40];
+
+/// The data of an instruction whose argument isn't a number.
+#[allow(static_mut_refs)]
+fn data<const N: usize>(name: &[u8], argument: [u8; N]) -> &'static [u8] {
+    unsafe {
+        for i in 0..8 {
+            GIVEN[i] = name[i];
+        }
+        for i in 0..N {
+            GIVEN[8 + i] = argument[i];
+        }
+        &GIVEN[..8 + N]
+    }
+}
+
+fn run(accounts: &'static [AccountInfo<'static>], data: &'static [u8], now: i64) -> bool {
+    unsafe { NOW = now };
+    let result = staking::entry(&staking::ID, accounts, data);
+    let done = result.is_ok();
+    std::mem::forget(result);
+    done
+}
+
+/// What holds for every one of them: the signer is who the config names, and the config is
+/// the program's own.
+fn right_signer(signer: &AccountInfo, named: &Pubkey, config: &AccountInfo, was: &Config) {
+    assert!(signer.is_signer && signer.key == named);
+    assert!(*config.owner == staking::ID && config.is_writable);
+    let address = create_address(&[b"config", &[was.bump]], &staking::ID).unwrap();
+    assert!(*config.key == address);
+}
+
+/// The config is as it was, but for what the rule set in `want`.
+fn is(want: &Config) {
+    let new = new_config();
+    assert!(new.authority == want.authority);
+    assert!(new.pending_authority == want.pending_authority);
+    assert!(new.tiny_mint == want.tiny_mint);
+    assert!(new.cooldown_secs == want.cooldown_secs);
+    assert!(new.total_staked == want.total_staked);
+    assert!(new.target == want.target && new.target_set_at == want.target_set_at);
+    assert!(new.paused == want.paused);
+    assert!(new.bump == want.bump && new.ram_bump == want.ram_bump);
+}
+
+fn two() -> Held<2> {
+    ManuallyDrop::new([no_data(), any_account::<CONFIG_LEN>()])
+}
+
+proof! {
+    fn set_cooldown_changes_only_the_wait() {
+        let held = two();
+        let accounts = forever(&held);
+        let [signer, config] = accounts;
+        let mut want = read(config);
+        let secs: i64 = kani::any();
+        if run(accounts, one_number(instruction::SetCooldown::DISCRIMINATOR, secs as u64), kani::any()) {
+            right_signer(signer, &want.authority, config, &want);
+            assert!(staking::MIN_COOLDOWN_SECS <= secs && secs <= staking::MAX_COOLDOWN_SECS);
+            want.cooldown_secs = secs;
+            is(&want);
+            kani::cover!(secs == staking::MIN_COOLDOWN_SECS, "the shortest wait");
+            kani::cover!(secs == staking::MAX_COOLDOWN_SECS, "the longest wait");
+        }
+    }
+}
+
+proof! {
+    fn set_paused_changes_only_the_pause() {
+        let held = two();
+        let accounts = forever(&held);
+        let [signer, config] = accounts;
+        let mut want = read(config);
+        let (paused, now): (bool, i64) = (kani::any(), kani::any());
+        if run(accounts, data(instruction::SetPaused::DISCRIMINATOR, [paused as u8]), now) {
+            right_signer(signer, &want.authority, config, &want);
+            // The end of a pause starts the wait for the next move of the target.
+            if want.paused && !paused {
+                want.target_set_at = now;
+            }
+            kani::cover!(want.paused && !paused, "the end of a pause");
+            want.paused = paused;
+            is(&want);
+        }
+    }
+}
+
+proof! {
+    fn propose_authority_changes_only_who_is_named() {
+        let held = two();
+        let accounts = forever(&held);
+        let [signer, config] = accounts;
+        let mut want = read(config);
+        let named: [u8; 32] = kani::any();
+        if run(accounts, data(instruction::ProposeAuthority::DISCRIMINATOR, named), kani::any()) {
+            right_signer(signer, &want.authority, config, &want);
+            want.pending_authority = Some(Pubkey::new_from_array(named));
+            is(&want);
+            kani::cover!(true, "it can work");
+        }
+    }
+}
+
+proof! {
+    fn accept_authority_needs_the_one_named() {
+        let held = two();
+        let accounts = forever(&held);
+        let [signer, config] = accounts;
+        let mut want = read(config);
+        if run(accounts, instruction::AcceptAuthority::DISCRIMINATOR, kani::any()) {
+            right_signer(signer, &want.pending_authority.unwrap(), config, &want);
+            want.authority = *signer.key;
+            want.pending_authority = None;
+            is(&want);
+            kani::cover!(true, "it can work");
+        }
+    }
+}
+
+// `set_target`. The price of all RAM up to the target is any number here: `verify/curve` proves
+// what it is.
+
+fn for_target() -> Held<3> {
+    unsafe { PRICE = kani::any() };
+    ManuallyDrop::new([
+        no_data(),
+        any_account::<CONFIG_LEN>(),
+        any_account::<MINT_LEN>(),
+    ])
+}
+
+proof! {
+    #[kani::stub(staking::curve::cost, cost)]
+    fn set_target_moves_it_a_little_once_a_day() {
+        let held = for_target();
+        let accounts = forever(&held);
+        let [signer, config, tiny_mint] = accounts;
+        let mut want = read(config);
+        let (target, now): (u64, i64) = (kani::any(), kani::any());
+        if run(accounts, one_number(instruction::SetTarget::DISCRIMINATOR, target), now) {
+            right_signer(signer, &want.authority, config, &want);
+            assert!(want.tiny_mint == *tiny_mint.key);
+            assert!(*tiny_mint.owner == TOKEN || *tiny_mint.owner == TOKEN_2022);
+            // At most 10 % up or down, and never under 1 RAM.
+            let (new, old) = (i128::from(target), i128::from(want.target));
+            assert!(10 * (new - old) <= old && 10 * (old - new) <= old);
+            assert!(target >= staking::MIN_TARGET);
+            let waited = i128::from(now) - i128::from(want.target_set_at);
+            assert!(waited >= i128::from(staking::TARGET_INTERVAL_SECS));
+            // Up only while people can mint, and only to where half of all TINY is locked.
+            if target > want.target {
+                let (asked, price) = unsafe { (ASKED, PRICE) };
+                assert!(!want.paused && asked == (0, target, target));
+                assert!(price <= number(tiny_mint, SUPPLY) / 2);
+            }
+            kani::cover!(waited == 86400, "exactly 24 hours");
+            kani::cover!(10 * (new - old) == old, "exactly 10 % up");
+            kani::cover!(10 * (old - new) == old, "exactly 10 % down");
+            kani::cover!(target < want.target && want.paused, "down while paused");
+            kani::cover!(target == want.target, "to what it is");
+            want.target = target;
+            want.target_set_at = now;
+            is(&want);
+        }
+    }
+}

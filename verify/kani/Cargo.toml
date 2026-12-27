@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "staking-proofs"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anchor-lang = { version = "1.2.2", features = ["init-if-needed"] }
+anchor-spl = "1.2.2"
+# Named only so that a proof can reach one of its private functions.
+spl-token-2022-interface = "2.1.0"
+staking = { path = "../../program", features = ["no-entrypoint"] }
+
+[dev-dependencies]
+litesvm = "0.18.5"
+solana-account = "4.3"
+solana-keypair = "3.1"
+solana-message = "4.2"
+solana-signer = "3.0"
+solana-transaction = "4.1"
+spl-token-group-interface = "0.7"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
