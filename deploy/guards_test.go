@@ -236,7 +236,7 @@ func TestASiteThatIsDownHasToBeNamed(t *testing.T) {
 	for _, status := range []int{502, 403, 429} {
 		s, _ := newer(t, true)
 		s.answers["/api/ram"].status = status
-		if err := s.run("upgrade", "-send", "-site-down"); err != nil || !strings.Contains(s.out.String(), "careful") {
+		if err := s.run("upgrade", "-send", "-site-down"); err != nil || !strings.Contains(s.out.String(), "When it is back") {
 			t.Errorf("%d: %v\n%s", status, err, &s.out)
 		}
 	}
