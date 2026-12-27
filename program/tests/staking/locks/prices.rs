@@ -49,6 +49,7 @@ fn a_mint_that_got_dearer_is_refused() {
     assert_eq!(env.balance(&user.tiny), FUNDS);
     let now = price(&env, RAM);
     assert!(now > quoted);
+    fails(env.mint_ram(&user, 0, RAM, now - 1), moved);
     env.mint_ram(&user, 0, RAM, now).unwrap();
 }
 

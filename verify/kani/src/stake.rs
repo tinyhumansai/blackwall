@@ -134,6 +134,7 @@ proof! {
             assert!(i128::from(new.unlock_at) == i128::from(now) + i128::from(set.cooldown_secs));
             assert!(new.owner == old.owner && new.agent == old.agent && new.bump == old.bump);
             only_the_total(config, &set, set.total_staked - amount);
+            kani::cover!(amount == 1, "one unit");
             kani::cover!(new.staked == 0, "everything");
             kani::cover!(new.staked == staking::MIN_STAKE, "all but the smallest stake");
             kani::cover!(old.pending > 0, "while another cools down");

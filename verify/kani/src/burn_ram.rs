@@ -119,7 +119,7 @@ proof! {
             assert!(*ram_mint.key == address(&[staking::RAM_SEED, &[set.ram_bump]]));
             assert!(key_at(holder_ram, MINT) == *ram_mint.key);
             assert!(key_at(holder_ram, OWNER) == *holder.key);
-            kani::cover!(true, "it can work");
+            kani::cover!(byte(holder_ram, DELEGATE) != 0, "somebody else may spend their RAM");
         }
     }
 }

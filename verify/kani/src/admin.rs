@@ -165,3 +165,78 @@ proof! {
         }
     }
 }
+
+// `set_ram_uri`. The rule ends where the program writes into the mint's metadata: `change_uri` only
+// notes what it was asked. What it writes is tested, not proven.
+
+const LINK_ROOM: usize = 104;
+static mut LINK: [u8; LINK_ROOM] = [0; LINK_ROOM];
+static mut LINK_LEN: usize = 0;
+/// The mint, the payer and the length and text of the link.
+static mut CHANGED: Option<([Pubkey; 2], usize, *const u8)> = None;
+
+/// Any text up to `LINK_ROOM` bytes, in place of borsh's reader.
+#[allow(static_mut_refs)]
+fn read_link<R: std::io::Read>(_: &mut R) -> std::io::Result<String> {
+    Ok(unsafe { String::from_raw_parts(LINK.as_mut_ptr(), LINK_LEN, LINK_ROOM) })
+}
+
+fn change_uri<'info>(
+    _: &Account<'info, Config>,
+    mint: &InterfaceAccount<'info, anchor_spl::token_interface::Mint>,
+    payer: &Signer<'info>,
+    _: &Program<'info, anchor_spl::token_interface::Token2022>,
+    uri: String,
+) -> Result<()> {
+    unsafe { CHANGED = Some(([mint.key(), payer.key()], uri.len(), uri.as_ptr())) };
+    std::mem::forget(uri);
+    Ok(())
+}
+
+proof! {
+    #[kani::stub(<std::string::String as anchor_lang::AnchorDeserialize>::deserialize_reader, read_link)]
+    #[kani::stub(staking::tokens::change_uri, change_uri)]
+    #[allow(static_mut_refs)]
+    fn set_ram_uri_takes_only_links_to_the_site() {
+        unsafe {
+            LINK = kani::any();
+            LINK_LEN = kani::any();
+            kani::assume(LINK_LEN <= LINK_ROOM);
+        }
+        let held = ManuallyDrop::new([
+            no_data(),
+            any_account::<CONFIG_LEN>(),
+            any_account::<MINT_LEN>(),
+            no_data(),
+            no_data(),
+        ]);
+        let accounts = forever(&held);
+        let [signer, config, ram_mint, program, system] = accounts;
+        let was = read(config);
+        let sol = accounts.each_ref().map(|account| account.lamports());
+        if run(accounts, instruction::SetRamUri::DISCRIMINATOR, kani::any()) {
+            assert!(signer.is_signer && *signer.key == was.authority);
+            assert!(*config.owner == staking::ID);
+            assert!(*config.key == create_address(&[b"config", &[was.bump]], &staking::ID).unwrap());
+            let the_mint = create_address(&[staking::RAM_SEED, &[was.ram_bump]], &staking::ID).unwrap();
+            assert!(*ram_mint.key == the_mint && ram_mint.is_writable);
+            assert!(*program.key == TOKEN_2022 && *system.key == System::id());
+            // The link goes into that mint and no other, whole and as it was given.
+            let (keys, length, text) = unsafe { CHANGED.unwrap() };
+            assert!(keys == [the_mint, *signer.key]);
+            assert!(length == unsafe { LINK_LEN } && text == unsafe { LINK.as_ptr() });
+            assert!(length <= 100);
+            let start = b"https://blackwall.fund/";
+            assert!(length >= start.len());
+            for i in 0..start.len() {
+                assert!(unsafe { LINK[i] } == start[i]);
+            }
+            // Before that call, the program itself changes nothing.
+            assert!(!wrote()[0]);
+            assert!(accounts.each_ref().map(|account| account.lamports()) == sol);
+            kani::cover!(length == 100, "the longest");
+            kani::cover!(length == start.len(), "only the site");
+            kani::cover!(was.paused, "while paused");
+        }
+    }
+}

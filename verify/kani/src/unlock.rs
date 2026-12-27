@@ -69,6 +69,7 @@ proof! {
             assert!(number(holder_tiny, AMOUNT) - balances[1] == pending);
             kani::cover!(now == unlock_at as i64, "the first second");
             kani::cover!(pending == 1, "one unit");
+            kani::cover!(byte(holder_tiny, DELEGATE) != 0, "somebody else may spend their TINY");
         }
     }
 }

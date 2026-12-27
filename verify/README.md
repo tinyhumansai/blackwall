@@ -34,7 +34,8 @@ at any addresses. So Anchor's account checks and the handler are proven together
 | `set_target`, `set_paused`, `set_cooldown`, `propose_authority` | Proven against models: the authority | Proven against models: that setting only. Unpausing also restarts the time that the target has to wait | Proven against models: a value out of its range, and for the target too soon or too big a step | Not claimed |
 | `accept_authority` | Proven against models: the one who was proposed | Proven against models: the authority only | Proven against models: nobody was proposed | Not claimed |
 | `move_stake` | Proven against models: the owner | Proven against models: which position the stake is in and from when it counts. Both `staked` together, `pending`, `unlock_at` and the total stay the same, and no token program is called. A position closes only when nothing is staked or pending in it | Proven against models: paused, 0 RAM, more than is staked, less than 0.01 RAM left at either side, the same agent twice, a wrong account | Not claimed |
-| `initialize`, `set_ram_uri` | Only tested | Only tested | Only tested | |
+| `set_ram_uri` | Proven against models: the authority | Proven against models: the new link goes to the RAM mint, unchanged. What is then written into its metadata is only tested | Proven against models: a link to another site, or above 100 bytes | Not claimed |
+| `initialize` | Only tested | Only tested | Only tested | |
 
 ### From when a moved stake counts
 
@@ -69,13 +70,49 @@ needs the cooldown, which is at least 25 hours, before it can be staked again. W
 all readers' clocks within one hour of each other. `program/tests/staking/stake/budget.rs` tests it with
 random steps.
 
+### Edge cases
+
+The rules hold for all inputs, so each edge case is inside one of them. `prove.py` also shows that the
+rule gets there (*reached*), or the rule says that it is refused (*refused*). Each has a test with exact
+numbers, in `program/tests/staking`.
+
+| Edge case | Rule | Test |
+| --- | --- | --- |
+| Amount 0, for each instruction with one | refused | `zero_and_too_much_are_refused`, `bad_amounts_are_rejected`, `bad_moves_are_refused` |
+| The first unit there is | `mint_locks_what_it_takes`, reached | `a_mint_past_the_end_of_the_curve_is_refused` mints the last one |
+| `u64::MAX`, the end of the curve and one unit past it | `verify/curve` | `a_mint_past_the_end_of_the_curve_is_refused` |
+| `max_tiny` exactly met, and missed by one | `mint_locks_what_it_takes`, reached and refused | `a_mint_that_got_dearer_is_refused` |
+| `min_tiny` exactly met, and missed by one | `burn_frees_the_share_of_the_lock`, reached and refused | `a_burn_that_frees_less_than_asked_is_refused` |
+| The last unit of a lock | `burn_frees_the_share_of_the_lock`, reached | `partial_burns_round_against_the_burner_until_the_last` |
+| Burning in parts never frees more than at once | `parts_never_free_more` in `verify/curve/lock.rs` | the same |
+| A stake or unstake of everything, or of one unit | the rules of `stake` and `unstake`, reached | `stake_unstake_withdraw_returns_exactly_the_stake` |
+| Exactly 0.01 RAM left | the rules of `stake`, `unstake` and `move_stake`, reached | `a_stake_must_leave_at_least_the_minimum`, `both_sides_keep_the_smallest_stake` |
+| The second in which a wait ends, and the one before | the rules of `unlock` and `withdraw`, reached and refused | `withdraw_waits_for_the_cooldown` |
+| The ends of the time for an id, and one second outside | `mint_locks_what_it_takes`, reached and refused | `an_id_starts_with_the_time_now` |
+| A burn or unstake while another cools down | the rules of `burn_ram` and `unstake`, reached | `a_second_burn_restarts_the_clock_for_all_of_it`, `a_second_unstake_restarts_the_clock_for_all_of_it` |
+| The cooldown changed in between | the same: the setting and the older wait are any | `cooldown_is_bounded_and_changes_apply_to_later_unstakes` |
+| The target after exactly 24 hours, by exactly 10 % | `set_target_moves_it_a_little_once_a_day`, reached | `the_target_moves_by_a_tenth_once_a_day` |
+| The end of a pause | `set_paused_changes_only_the_pause`, reached | `the_target_only_goes_down_while_paused` |
+| No RAM yet | `mint_locks_what_it_takes`, reached | each test that mints first |
+| A target below the supply | only tested | `a_target_below_the_supply_changes_nobodys_lock` |
+| A second unlock | refused: nothing is pending | `a_closed_lock_stays_closed` |
+| An NFT that changed hands between burn and unlock | `unlock_pays_the_holder_what_is_pending`: whoever holds it now | `a_sale_in_the_middle_of_a_cooldown_moves_the_pending_tiny` |
+| RAM burned outside the program | `burn_can_not_be_blocked` doesn't ask what the supply is, only that it covers the burn | `burning_directly_lowers_the_price_but_not_the_debt` |
+| TINY sent straight to the vault | the vault holds any amount in all rules | `donations_change_nothing` |
+| A listed NFT, or an account with none | refused | `a_listed_lock_cannot_be_emptied`, `an_empty_account_for_the_nft_opens_nothing` |
+| Somebody else may spend from the holder's account | the rules of `burn_ram` and `unlock`, reached | `a_holder_who_is_their_own_delegate_can_burn_after_revoking_it` |
+| SOL sent to a new account's address before | `mint_costs_only_the_owner_sol`, reached | `funding_the_new_accounts_first_blocks_nothing` |
+| Accounts of the wrong mint, owner or program, or closed | refused | `attacks/` |
+| An account that refuses to receive or burn | not in the rules | `guarded_token_accounts_never_trap_anything` |
+
 ### What is not proven
 
 - **That the vault holds what all locks owe**, as one statement about all locks. By hand it follows
   from three rules. A mint adds the same amount to the vault and to what its lock owes. A burn moves
   TINY from `locked` to `pending` within one lock, and doesn't touch the vault. An unlock takes the
   same amount from both. The fuzzers check the sum after each step.
-- **`initialize`** and **`set_ram_uri`**. They have tests, and no rule.
+- **`initialize`**. It has tests, and no rule. It ran once, and can't run again.
+- **What `set_ram_uri` writes.** Its rule ends where the program starts to change the metadata.
 - **Sequences.** Each rule is about one instruction. What several do together is argued by hand or
   tested by the fuzzers.
 - **Events.** The rules leave them out, so what they say is only tested.
@@ -132,10 +169,12 @@ with one bug from `bugs.py` each, and all of these were noticed:
 | `unstake` | 8 |
 | `withdraw` | 9 |
 | `move_stake` | 32, of which 6 are from `checks.py` |
-| The authority's instructions | 15 |
+| The authority's instructions | 21, of which 6 are of `set_ram_uri` |
 
-Those of `mint_ram`, `unlock`, `burn_ram` and the authority's instructions ran on the program before
-`move_stake` was added, which didn't change their source. Not every bug in `bugs.py` was run.
+Those of `mint_ram`, `unlock`, `burn_ram` and the authority's older rules ran on the program before
+`move_stake` was added, which didn't change their source. The rules themselves hold on both. Not every bug in `bugs.py` was run.
+Three that `checks.py` makes for `set_ram_uri` can't be, for its signer and its two programs: the copy
+doesn't compile with the function that the rule puts in. The rule does say all three.
 
 Three bugs of `move_stake` got past its rules at first. Two left RAM waiting at the first position after
 it had moved on, and one accepted any arrival for the first position. The rules now say both, and

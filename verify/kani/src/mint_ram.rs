@@ -115,7 +115,10 @@ mint_proof! {
             assert!(more.group == Some(*collection.key));
             assert!(more.member_pointer == Some((None, Some(*nft_mint.key))));
             assert!(more.metadata_pointer == Some((None, Some(*nft_mint.key))));
-            kani::cover!(true, "it can work");
+            kani::cover!(ram == 1 && supply == 0, "the first unit there is");
+            kani::cover!(price == max_tiny, "exactly the most");
+            kani::cover!(off == -window, "the oldest id");
+            kani::cover!(off == window, "the newest id");
         }
     }
 }
