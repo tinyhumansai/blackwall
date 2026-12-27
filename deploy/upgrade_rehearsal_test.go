@@ -217,7 +217,7 @@ func TestUpgradeRehearsal(t *testing.T) {
 	check(t, err)
 	r.program, r.authority = r.p.program, r.keys["deployer"].PublicKey()
 	r.typed = r.program.String() + "\n"
-	app := filepath.Join(dir, "app")
+	app := filepath.Join(dir, "_app") // Go doesn't look in there.
 	for _, name := range []string{"ids.go", "ids.ts"} {
 		write(t, filepath.Join(app, name), []byte(r.p.program.String()+" "+r.p.ramMint.String()+" "+r.p.ramSeed))
 	}
