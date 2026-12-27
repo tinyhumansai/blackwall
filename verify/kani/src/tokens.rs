@@ -157,11 +157,15 @@ fn is_ready(mint: &AccountInfo) {
     need(byte(mint, MINT_READY) == 1);
 }
 
-/// Whether a token program was called.
+/// Whether a token program was called. Only the rules ask: the tests run at the same time.
+#[cfg(kani)]
 pub static mut TOKENS_CALLED: bool = false;
 
 fn is_token(program: &Pubkey) {
-    unsafe { TOKENS_CALLED = true };
+    #[cfg(kani)]
+    unsafe {
+        TOKENS_CALLED = true
+    };
     assert!(same_key(program, &TOKEN) || same_key(program, &TOKEN_2022));
 }
 

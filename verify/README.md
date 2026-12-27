@@ -10,13 +10,37 @@ real ones, not proven.
 
 | Part | Run it | State |
 | --- | --- | --- |
-| Proofs of whole instructions | `verify/kani/prove.py [--jobs N] [<rule>...]` | See the table below |
+| Proofs of whole instructions | `verify/kani/prove.py [--jobs N] [<rule>...]`, after [this setup](#to-run-the-proofs) | See the table below |
 | The models in those proofs, next to the real programs | `cargo test` in `verify/kani` | Works. Uses mainnet's Token-2022 from `program/tests/fork/mainnet` |
-| The price and the lock's arithmetic | `verify/curve/check.py` | Proven with Verus |
+| The price and the lock's arithmetic | `verus verify/curve/<file>.rs` for `curve`, `lock` and `reuse`, and `verify/curve/check.py` | Proven with Verus. `check.py` runs no proof: it compares the copy that Verus reads with the program |
 | Certora | `verify/certora/build.sh`, then `prove.sh <file.so> <rule>...` | Seven rules proven, on a generated copy of the source |
 | Coverage | [`verify/coverage.py`](../program/tests/README.md#coverage) | Works, and CI runs it |
 | Fuzzers | [`verify/fuzz.py`](../program/tests/README.md#fuzzing) | Work, and CI runs them for a minute. `cargo test --test deep` runs the same rules on a few fixed inputs |
 | Planted bugs | `verify/mutants.py [--jobs N] [--tests "--test staking"] [--fuzz SECONDS] [--checks] [<bug>...]` | Works. `bugs.py` has those written by hand, and `checks.py` makes one for every account check |
+
+### To run the proofs
+
+`prove.py` needs Linux on x86-64, Kani 0.69.0 with its CBMC 6.11, and Bitwuzla on the `PATH` (0.11.1 was
+used, from its [releases](https://github.com/bitwuzla/bitwuzla/releases)). `KANI_HOME` is where Kani puts
+its tools, and `prove.py` reads it, so set it before the setup:
+
+```sh
+export KANI_HOME=$HOME/.kani
+cargo install --locked kani-verifier --version 0.69.0
+cargo kani setup
+bitwuzla --version
+verify/kani/prove.py --jobs 2
+```
+
+One rule can take 14 GB and ten minutes. A name that fits no rule is an error.
+
+The price and the lock's arithmetic need Verus, with the Rust that its `version.txt` names.
+`server/install.sh` has the version that was used. All three proofs, and then the comparison:
+
+```sh
+for file in curve lock reuse; do verus verify/curve/$file.rs; done
+verify/curve/check.py
+```
 
 ## What is proven
 
@@ -54,8 +78,9 @@ Four rules of `move_stake` are about how much each position counts for on a day,
 
 They assume this of what is there before the move:
 
-- The position is at the address that the program finds for its owner and agent. The program makes
-  positions only there.
+- The position is at the address that the program finds for the owner and agent that are written in it.
+  The program makes positions only there. Who signs is left open, so the rules cover somebody who gives
+  another owner's position.
 - The `counts_from` of an older arrival is the start of a day, not negative, and at most 90,000
   seconds after now. The program sets no other, as long as the chain's clock doesn't go back.
 - If the first position's arrival isn't given, there may still be one, with anything in it.
@@ -123,12 +148,22 @@ numbers, in `program/tests/staking`.
 - **Models of other programs.** Calls to the token, associated token and system programs go to
   models in `kani/src/tokens.rs`. `kani/tests/models.rs` runs the same models next to the real
   programs, on 20,000 random calls of each kind and on the whole life of an NFT. Where the real
-  program succeeds, the model must succeed with the same accounts. That is a test and not a proof.
-  It doesn't cover TINY's own extensions beyond metadata, or an account given as both sender and
-  receiver, which the program refuses.
-- **Models of library code**, in `kani/src/stubs.rs`: borsh for the accounts (compared with the
-  real one on 200,000 accounts), errors, logs and events, the set in which Anchor looks for accounts
+  program succeeds, the model must succeed too, and leave each account with the same SOL, the same owner
+  and the same first 165 bytes of data, or 166 for the life of an NFT. That is a test and not a proof.
+  What comes after those bytes isn't compared: the extensions of an NFT, with its name, symbol and link,
+  and TINY's own. Nor does it cover an account given as both sender and receiver, which the program
+  refuses.
+- **Models of library code**, in `kani/src/stubs.rs`: borsh for the accounts, errors, logs and events, the set in which Anchor looks for accounts
   given twice, the clock (any time) and the rent (any amount).
+- **Reading and writing the program's own accounts.** The model of reading is compared with borsh on
+  200,000 accounts. Writing has no such model: a rule sees the values that the program writes, not
+  their bytes. A mistake in the bytes would get past the rules. The tests with the built program would
+  notice it, as they read each account back.
+- **Accounts given twice.** Each account has its own memory in a rule, except where the program could
+  take one twice. That is the agent of `move_stake`, which can be any address, so five more rules give it
+  the memory of the owner, the config, the first position, its arrival and the system program. The second
+  position and its arrival are left out: their addresses are made from the agent. A signer is a wallet: it has no data, and it isn't
+  an address of the program or a program.
 - **Addresses from seeds.** Different seeds give different addresses, as if SHA-256 had no collisions.
 - **The price** is any number or an error. The rule says that the program asked for the price of the
   right supply, amount and target, and took exactly the answer. `verify/curve` proves what it is.
@@ -166,19 +201,22 @@ with one bug from `bugs.py` each, and all of these were noticed:
 | `unlock` | 14 |
 | `burn_ram` | 9, and one more that the rules rightly don't notice, see below |
 | `stake` | 8 |
-| `unstake` | 8 |
-| `withdraw` | 9 |
-| `move_stake` | 32, of which 6 are from `checks.py` |
-| The authority's instructions | 21, of which 6 are of `set_ram_uri` |
+| `unstake` | 9 |
+| `withdraw` | 10 |
+| `move_stake` | 34, of which 6 are from `checks.py` |
+| The authority's instructions | 25, of which 10 are of `set_ram_uri` |
 
 Those of `mint_ram`, `unlock`, `burn_ram` and the authority's older rules ran on the program before
 `move_stake` was added, which didn't change their source. The rules themselves hold on both. Not every bug in `bugs.py` was run.
-Three that `checks.py` makes for `set_ram_uri` can't be, for its signer and its two programs: the copy
-doesn't compile with the function that the rule puts in. The rule does say all three.
+Four from `checks.py` don't compile as they are: the signer and the two programs of `set_ram_uri`, and the
+system program of `move_stake`. They change the types that `change_uri` takes, and the rules put their own
+in its place. For these runs its types in `kani/src/admin.rs` were changed by hand to `&AccountInfo`.
 
-Three bugs of `move_stake` got past its rules at first. Two left RAM waiting at the first position after
-it had moved on, and one accepted any arrival for the first position. The rules now say both, and
-notice all three.
+Four bugs of `move_stake` got past its rules at first. Two left RAM waiting at the first position after
+it had moved on, and one accepted any arrival for the first position. The fourth, `move-by-anyone`, let
+anybody move another owner's stake: the rule had assumed that the position is the signer's, so it never
+looked at anybody else. A changed link, `uri-changes-the-link`, got past the rule of `set_ram_uri` in the
+same way. The rules now say all of this, and notice all five.
 
 `burn-unsigned` takes the check of the holder's signature out of `burn_ram`, and the rule still holds:
 the call to the token program needs that signature too, and without it the chain refuses the whole
