@@ -109,7 +109,7 @@ that doesn't know about that fails for the agent it went to:
 2. `upgrade`, then `publish`.
 3. Turn moves on in the server.
 
-If the site is down and the upgrade can't wait, `-site-down` goes on without an answer. An answer that
+If the site is down, or answers 403 or 429, and the upgrade can't wait, `-site-down` goes on without an answer. An answer that
 is wrong still stops it. Once the live program can move stakes, later upgrades ask the site nothing.
 
 **The ways back** at each point:
