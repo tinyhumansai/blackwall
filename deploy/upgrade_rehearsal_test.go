@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -285,6 +286,13 @@ func TestUpgradeRehearsal(t *testing.T) {
 
 	// The upgrade, stopped at every kind of transaction, and given up once.
 	r.flags["repo"], r.flags["source"] = newer, newer
+	was, err := os.ReadFile(live)
+	check(t, err)
+	becomes, err := os.ReadFile(next)
+	check(t, err)
+	r.flags["hash"] = codeHash(becomes)
+	// The way back needs a build of what is live too. It has to be there before the upgrade.
+	write(t, filepath.Join(newer, "target", "verified", liveCommit, "staking.so"), was)
 	has := func() uint64 {
 		n, err := r.as("deployer").lamports(ctx, r.authority)
 		check(t, err)
@@ -380,23 +388,87 @@ func TestUpgradeRehearsal(t *testing.T) {
 		t.Errorf("no arrival: %v", err)
 	}
 
-	// A validator can't wait a week. So what the old program made goes to a new chain with the new
-	// program, with nothing changed but the times it waits for.
-	r.stop()
-	past := uint64(time.Now().Unix() - 3600)
-	kept := slices.Collect(maps.Values(before))
-	kept = slices.DeleteFunc(kept, func(a savedAccount) bool { return a.key == r.program })
-	for i, a := range kept {
-		at := map[string]int{
-			string(discriminator("account:Lock")):     len(a.data) - 9,
-			string(discriminator("account:Position")): len(a.data) - 9,
-		}[string(a.data[:min(8, len(a.data))])]
-		if a.owner == r.program && at > 0 && binary.LittleEndian.Uint64(a.data[at:]) != 0 {
-			kept[i].data = slices.Clone(a.data)
-			binary.LittleEndian.PutUint64(kept[i].data[at:], past)
+	// A pause: nothing goes in or moves, and every way out is open.
+	r.dry("pause")
+	r.must("pause")
+	r.must("pause")
+	for what, err := range map[string]error{
+		"staking while paused": alice.stake(agents[0], ram/4), "moving while paused": alice.move(agents[2], agents[0], ram/4),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "Error Code: Paused") {
+			t.Errorf("%s: %v", what, err)
 		}
 	}
-	start(kept, next)
+	use("burning while paused", alice.burn(whole, ram/4), true)
+	use("unstaking while paused", bob.unstake(agents[2], ram/4), true)
+	r.must("unpause")
+	use("staking after the pause", alice.stake(agents[0], ram/4), true)
+
+	// Back to the old program, after RAM has moved.
+	more := func() []solana.PublicKey { return append(theirs(), fresh.nft, fresh.holder) }
+	moved := r.everything(more()...)
+	goBack := []string{"-commit", liveCommit, "-hash", codeHash(was)}
+	r.dry("upgrade", goBack...)
+	t.Logf("%s", &r.out)
+	if err := r.run("upgrade", append(goBack, "-send")...); err == nil {
+		t.Fatal("it goes back after the address alone")
+	}
+	r.same(moved, r.everything(more()...))
+	address := r.typed
+	r.typed = address + codeHash(becomes)[:8] + "\n"
+	start1, code1 = has(), held()
+	r.must("upgrade", goBack...)
+	r.typed = address
+	r.same(moved, r.everything(more()...))
+	r.must("publish", goBack...)
+	t.Logf("going back returned %s in all, %s of it from the code's account", sol(int64(has())-int64(start1)), sol(int64(code1)-int64(held())))
+	use("moving with the old program", alice.move(agents[2], agents[0], ram/4), false)
+	use("staking with the old program", alice.stake(agents[0], ram/4), true)
+	use("burning with the old program", alice.burn(whole, ram/4), true)
+	// This RAM came with a move, and its Arrival is still there.
+	use("unstaking moved RAM with the old program", alice.unstake(agents[2], ram), true)
+	if staked, pending := alice.position(agents[2]); staked != 0 || pending != ram {
+		t.Errorf("%d and %d after unstaking what moved", staked, pending)
+	}
+	returned := r.everything(more()...)
+
+	// And forward again. The Arrival still says the same.
+	r.must("upgrade")
+	r.same(returned, r.everything(more()...))
+	r.must("publish")
+	use("moving again", alice.move(agents[0], agents[2], ram/2), true)
+
+	// A validator can't wait a week. So what a program made goes to a new chain, with nothing changed but
+	// the times it waits for.
+	later := func(accounts map[solana.PublicKey]savedAccount, program string) {
+		r.stop()
+		past := uint64(time.Now().Unix() - 3600)
+		kept := slices.Collect(maps.Values(accounts))
+		kept = slices.DeleteFunc(kept, func(a savedAccount) bool { return a.key == r.program })
+		for i, a := range kept {
+			at := map[string]int{
+				string(discriminator("account:Lock")):     len(a.data) - 9,
+				string(discriminator("account:Position")): len(a.data) - 9,
+			}[string(a.data[:min(8, len(a.data))])]
+			if a.owner == r.program && at > 0 && binary.LittleEndian.Uint64(a.data[at:]) != 0 {
+				kept[i].data = slices.Clone(a.data)
+				binary.LittleEndian.PutUint64(kept[i].data[at:], past)
+			}
+		}
+		start(kept, program)
+	}
+	// The old program pays out what moved.
+	later(returned, live)
+	had := alice.ram()
+	use("withdrawing moved RAM with the old program", alice.withdraw(agents[2]), true)
+	use("unlocking with the old program", alice.unlock(cooling), true)
+	if alice.ram() != had+ram {
+		t.Errorf("%s RAM came back", amount(alice.ram()-had))
+	}
+	if a, err := r.as("alice").account(ctx, alice.at("arrival", agents[2])); err != nil || a == nil {
+		t.Errorf("the old program closed an Arrival: %v", err)
+	}
+	later(before, next)
 	tiny := func(w wallet) uint64 {
 		n, err := readVault(ctx, r.as(w.name), w.tiny, tinyMint, w.key)
 		check(t, err)

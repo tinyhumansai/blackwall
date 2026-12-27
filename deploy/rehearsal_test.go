@@ -181,11 +181,11 @@ func (r *rehearsal) must(step string, more ...string) {
 	check(r.t, err)
 }
 
-func (r *rehearsal) dry(step string) {
+func (r *rehearsal) dry(step string, more ...string) {
 	r.t.Helper()
 	before, err := r.as("deployer").lamports(ctx, r.authority)
 	check(r.t, err)
-	check(r.t, r.run(step))
+	check(r.t, r.run(step, more...))
 	after, err := r.as("deployer").lamports(ctx, r.authority)
 	check(r.t, err)
 	if after != before || !strings.Contains(r.out.String(), "nothing was sent") {
@@ -244,6 +244,12 @@ func TestRehearsal(t *testing.T) {
 		{user, solana.SystemProgramID, 1_000_000_000, nil},
 	})
 
+	// Here both builds are ours. For mainnet the hash has to come from another computer.
+	commit, err := git(ctx, r.repo, "rev-parse", "HEAD")
+	check(t, err)
+	file, err := os.ReadFile(filepath.Join(r.repo, "target", "verified", commit, "staking.so"))
+	check(t, err)
+	r.flags["hash"] = codeHash(file)
 	check(t, r.run("preflight"))
 	r.dry("deploy")
 	// The provider blocks us in the middle of the upload.
@@ -340,7 +346,7 @@ func TestRehearsal(t *testing.T) {
 		}
 	}
 	r.stop()
-	commit, err := git(ctx, r.repo, "rev-parse", "HEAD")
+	commit, err = git(ctx, r.repo, "rev-parse", "HEAD")
 	check(t, err)
 	r.start(kept, "--upgradeable-program", r.program.String(), filepath.Join(r.repo, "target/verified", commit, "staking.so"), r.authority.String())
 	check(t, r.as("user").do(ctx, "unlocking", 200_000, unlock))
