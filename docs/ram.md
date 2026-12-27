@@ -92,8 +92,9 @@ new agent from 00:00 UTC.
 - It stops counting for the first agent at once, and counts for the second from the first
   midnight UTC that is more than an hour away. So no RAM earns twice on one day, whatever its
   owner does with it: every agent it goes to on a day has to wait, and the one it came from has
-  lost it. The hour is the margin that the shortest cooldown has over a day. It covers clocks
-  that differ, caches and slow RPC nodes.
+  lost it. The hour is the margin that the shortest cooldown has over a day. It covers a reader
+  whose clock is ahead of the chain's, caches and slow RPC nodes: see 12 under
+  [what must always hold](#what-must-always-hold).
 - What waits is written on chain, in an `Arrival` next to the second position. The RAM is in the
   position itself, like any other, and leaves it with `unstake` and `withdraw`, which don't look
   at arrivals.
@@ -331,7 +332,14 @@ as a little-endian `u32`, then the bytes.
 11. Every lock's NFT is in the collection, nothing else is, and nothing about the collection can
     stop a burn, an unlock or a sale.
 12. On any UTC day, what all agents together were ever given for RAM is no more than one day's
-    worth of the RAM there is, for every reader whose clock is less than an hour off.
+    worth of the RAM there is, if all who count stakes keep to this, the age of what they have
+    cached included:
+    - For RAM that moves: no clock is more than an hour ahead of the chain's. Two readers may be
+      further apart than that, since the day it counts from is on chain.
+    - For RAM that is unstaked, withdrawn and staked again: with a cooldown of 25 hours, the
+      minimum, no two clocks are more than an hour apart. Each less than an hour off is not
+      enough, if one is ahead and the other behind. A longer cooldown allows as much more, so
+      with the present 7 days this doesn't matter.
 
 ## What the authority can do
 
