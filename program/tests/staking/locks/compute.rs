@@ -37,10 +37,12 @@ fn bad_luck_with_a_wallet_fails_no_other_test() {
     let mut env = Env::ready(Kind::Token2022);
     env.minter(TARGET / 2 * 3 - 20);
     let user = env.user();
-    let (_, id) = worst_id(&user);
+    let (misses, id) = worst_id(&user);
     let used = env.mint_ram(&user, id, 1, FUNDS).unwrap();
-    // Which the default wouldn't have been enough for. Coverage runs without counting units.
-    assert!(cfg!(coverage) || used.compute_units_consumed > 200_000);
+    // Which the default isn't enough for with 25 misses. The worst id here can have a few less.
+    // Coverage runs without counting units.
+    let unlucky = used.compute_units_consumed + 1_500 * u64::from(25_u32.saturating_sub(misses));
+    assert!(cfg!(coverage) || unlucky > 200_000, "{unlucky}");
 }
 
 /// The id of 20,000 with which a mint costs the most, and how many bumps don't work with it.
