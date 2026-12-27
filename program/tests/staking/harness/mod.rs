@@ -75,7 +75,7 @@ pub use spl_token_group_interface::{
     self,
     state::{TokenGroup, TokenGroupMember},
 };
-pub use staking::{curve, Config, Lock, Position, StakingError};
+pub use staking::{curve, Arrival, Config, Lock, Position, StakingError};
 
 /// Anchor's address type, which the prelude of the other crates would hide.
 pub type Pubkey = anchor_lang::prelude::Pubkey;

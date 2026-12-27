@@ -37,8 +37,8 @@ export function verdict(c: Case): string {
       const txs = c.transactions.map(bw.decode)
       bw.checkLaunch(txs, c.mint, c.name, c.symbol, c.buy, c.fee)
     } else {
-      const { agent, ram, max_tiny: maxTiny, min_tiny: minTiny, nft } = c
-      const order = { agent, ram, maxTiny, minTiny, nft }
+      const { agent, ram, max_tiny: maxTiny, min_tiny: minTiny, nft, to } = c
+      const order = { agent, ram, maxTiny, minTiny, nft, to }
       bw.checkStake(bw.decode(c.transaction), c.call, order)
     }
   } catch (problem) {

@@ -39,6 +39,36 @@ impl Env {
         self.unstake_from(&user.key, position_key(&user.pk(), agent), amount)
     }
 
+    /// The accounts of `move_stake`, all of them right for the chain as it is now.
+    pub fn move_accounts(
+        &self,
+        user: &User,
+        from: &Pubkey,
+        to: &Pubkey,
+    ) -> staking::accounts::MoveStake {
+        let arrival = arrival_key(&user.pk(), from);
+        staking::accounts::MoveStake {
+            owner: user.pk(),
+            agent: *to,
+            config: config_key(),
+            from: position_key(&user.pk(), from),
+            from_arrival: (!self.is_gone(&arrival)).then_some(arrival),
+            to: position_key(&user.pk(), to),
+            to_arrival: arrival_key(&user.pk(), to),
+            system_program: SYSTEM,
+        }
+    }
+
+    /// `move_stake`: `user` moves `amount` of what they staked for `from` to `to`.
+    pub fn move_stake(&mut self, user: &User, from: &Pubkey, to: &Pubkey, amount: u64) -> Outcome {
+        let accounts = self.move_accounts(user, from, to);
+        self.call(
+            accounts,
+            staking::instruction::MoveStake { amount },
+            &user.key,
+        )
+    }
+
     /// The accounts of `withdraw`, all of them right.
     pub fn withdraw_accounts(&self, user: &User, agent: &Pubkey) -> staking::accounts::Withdraw {
         staking::accounts::Withdraw {

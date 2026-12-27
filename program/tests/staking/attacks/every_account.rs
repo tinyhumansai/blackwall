@@ -183,6 +183,13 @@ fn all() -> Vec<Works> {
         args::Stake { amount: RAM },
     );
     add(&env, "stake", ix, &user.key);
+    // All four of its accounts are there before, so that something can be wrong with each.
+    let other = Pubkey::new_unique();
+    env.move_stake(&user, &agent, &other, RAM / 2).unwrap();
+    env.move_stake(&user, &other, &agent, RAM / 4).unwrap();
+    let accounts = env.move_accounts(&user, &agent, &other);
+    let ix = instruction(accounts, args::MoveStake { amount: RAM });
+    add(&env, "move_stake", ix, &user.key);
     // Both want what is ready to be taken out first.
     env.unlock(&user, 0).unwrap();
     env.withdraw(&user, &agent).unwrap();
@@ -223,7 +230,7 @@ fn each_signer_has_to_sign() {
         assert_eq!(got, NOT_SIGNER, "{}", works.name(i));
         true
     });
-    assert_eq!(tried, 13);
+    assert_eq!(tried, 14);
 }
 
 /// Anchor doesn't save an account that isn't marked as writable, and says nothing.
@@ -247,7 +254,7 @@ fn each_account_that_changes_has_to_be_writable() {
         assert_eq!(got, want, "{}", works.name(i));
         true
     });
-    assert_eq!(tried, 42);
+    assert_eq!(tried, 47);
 }
 
 /// The same account at another address, down to the last byte. No transaction can make one, so
@@ -275,7 +282,7 @@ fn each_account_of_the_program_has_to_be_at_its_address() {
         assert_eq!(got, want, "{}", works.name(i));
         true
     });
-    assert_eq!(tried, 35);
+    assert_eq!(tried, 40);
 }
 
 /// The right address, with something of another program there.
@@ -289,7 +296,7 @@ fn each_account_has_to_belong_to_the_right_program() {
         assert_eq!(got, WRONG_OWNER, "{}", works.name(i));
         true
     });
-    assert_eq!(tried, 42);
+    assert_eq!(tried, 47);
 }
 
 /// The right address and program, with another type of account there.
@@ -304,7 +311,7 @@ fn each_state_has_to_be_of_the_right_type() {
         assert_eq!(got, DISCRIMINATOR, "{}", works.name(i));
         true
     });
-    assert_eq!(tried, 17);
+    assert_eq!(tried, 22);
 }
 
 /// Another program, which exists and runs.
@@ -322,7 +329,7 @@ fn each_program_has_to_be_the_right_one() {
         assert_eq!(got, PROGRAM_ID, "{}", works.name(i));
         true
     });
-    assert_eq!(tried, 16);
+    assert_eq!(tried, 17);
 }
 
 /// `init` must not take over an account that is there, even if it is just as it would make it.

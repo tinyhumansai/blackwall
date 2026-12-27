@@ -14,6 +14,8 @@ minting and staking are open. The design is specified in [`docs/ram.md`](docs/ra
 | Program | [`b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5`](https://explorer.solana.com/address/b1ackSG3xzgMDHqJu9sniUoMW6iHcfTFeehJP1SG5a5) |
 | RAM mint | `ramM97eWk3mZN8RQFA3w2fQzfa6YSJrXG4uJSf1Yram` |
 
+The source has one instruction that the deployed program doesn't have yet: `move_stake`.
+
 ## Layout
 
 | Path | What it holds |

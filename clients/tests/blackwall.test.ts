@@ -230,6 +230,38 @@ test("a mint shows what it signs, then sends it", async () => {
   assert.doesNotMatch(printed.err, /Checked\./)
 })
 
+test("a move names both agents", async () => {
+  const { agent, to, transaction } = asked("move_stake")
+  answers = {
+    "api/stake/move": { transaction, countsFrom: 1 },
+    sendTransaction: "sig",
+    getSignatureStatuses: landed,
+  }
+  const move = (next: string) =>
+    bw.main(["move", "--ram", "2500000", "--agent", agent, "--to", next])
+  assert.equal(await move(to), 0, printed.err)
+  assert.deepEqual(sent[0], {
+    name: "api/stake/move",
+    body: { owner: bw.ME, amount: "2500000", from: agent, to },
+  })
+  assert.ok(
+    printed.err.includes(
+      `move_stake 2.500000 (2500000) RAM\n  to the agent ${to}\n  from the agent ${agent}\n`
+    ),
+    printed.err
+  )
+
+  // To another agent the same transaction is neither shown nor sent.
+  sent = []
+  assert.equal(await move(bw.TINY), 1)
+  assert.deepEqual(names(), ["api/stake/move"])
+  assert.match(printed.err, /Do not sign: wrong agent/)
+  // While the program can't do it, the site says so.
+  answers["api/stake/move"] = { status: 503, body: '{"error":"moves_off"}' }
+  assert.equal(await move(to), 1)
+  assert.match(printed.err, /moves_off/)
+})
+
 function bytesOf64(signature: string) {
   const letters = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
   let n = 0n

@@ -1,7 +1,10 @@
-//! Staking RAM: `stake`, `unstake` and `withdraw`.
+//! Staking RAM: `stake`, `unstake`, `move_stake` and `withdraw`.
 
 mod amounts;
+mod budget;
 mod closing;
+mod counting;
+mod moving;
 mod waiting;
 
 use crate::harness::*;

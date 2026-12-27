@@ -19,6 +19,7 @@ import checks
 MINT, BURN, UNLOCK = (f"instructions/{name}.rs" for name in ("mint_ram", "burn_ram", "unlock"))
 STAKE, UNSTAKE, WITHDRAW = (f"instructions/{name}.rs" for name in ("stake", "unstake", "withdraw"))
 INIT, ADMIN = "instructions/initialize.rs", "instructions/admin/"
+MOVE, ARRIVAL = "instructions/move_stake.rs", "state/arrival.rs"
 LOCK, POSITION, CONFIG = "state/lock.rs", "state/position.rs", "state/config.rs"
 NFT, TRANSFERS, CURVE = "tokens/lock_nft.rs", "tokens/transfers.rs", "curve.rs"
 WAITING, SETTINGS, TINY_MINT = "checks/waiting.rs", "checks/settings.rs", "checks/tiny_mint.rs"
@@ -116,6 +117,33 @@ BUGS = {
     "withdraw-any-position": (WITHDRAW, THE_POSITION, ""),
     "withdraw-any-vault": (WITHDRAW, RAM_VAULT, ""),
     "withdraw-to-anyone": (WITHDRAW, "token::mint = ram_mint, token::authority = owner", "token::mint = ram_mint"),
+    # Moving a stake.
+    "move-ignores-pause": (MOVE, "require!(!accounts.config.paused, StakingError::Paused);", ""),
+    "move-zero": (MOVE, "require!(amount > 0, StakingError::ZeroAmount);", ""),
+    "move-leaves-it-there": (MOVE, "accounts.from.take_staked(amount)?;", ""),
+    "move-adds-nothing": (MOVE, "accounts.to.record_stake(amount)?;", ""),
+    "move-adds-more": (MOVE, "accounts.to.record_stake(amount)?;", "accounts.to.record_stake(amount + 1)?;"),
+    "move-counts-at-once": (MOVE, "accounts.to_arrival.add(amount, counts_from)?;", "let _ = counts_from;"),
+    "move-notes-less": (MOVE, "accounts.to_arrival.add(amount, counts_from)?;", "accounts.to_arrival.add(amount - 1, counts_from)?;"),
+    "move-keeps-what-came": (MOVE, "arrival.take(amount);", "let _ = arrival;"),
+    "move-from-any-position": (MOVE, "        seeds = [STAKE_SEED, owner.key().as_ref(), from.agent.as_ref()],\n        bump = from.bump,\n", ""),
+    "move-any-from-arrival": (MOVE, "        seeds = [ARRIVAL_SEED, owner.key().as_ref(), from.agent.as_ref()],\n        bump = from_arrival.bump,\n", ""),
+    "move-to-the-same": (MOVE, "    #[account(\n        mut,\n        seeds = [STAKE_SEED, owner.key().as_ref(), from.agent.as_ref()],", "    #[account(\n        mut,\n        dup,\n        seeds = [STAKE_SEED, owner.key().as_ref(), from.agent.as_ref()],"),
+    "move-unsigned": (MOVE, "pub owner: Signer<'info>", UNSIGNED.format("owner")),
+    "move-never-closes": (MOVE, "if from.pending == 0 {", "if false {"),
+    "move-closes-what-cools-down": (MOVE, "if from.pending == 0 {", "{"),
+    "move-closes-what-is-staked": (MOVE, "if from.staked == 0 {", "{"),
+    "move-leaves-the-arrival": (MOVE, "            arrival.close(accounts.owner.to_account_info())?;", "            let _ = arrival;"),
+    "arrival-no-margin": (ARRIVAL, "        .checked_add(MOVE_MARGIN_SECS)\n", "        .checked_add(0)\n"),
+    "arrival-a-second-less": (ARRIVAL, "        .checked_add(MOVE_MARGIN_SECS)\n", "        .checked_add(MOVE_MARGIN_SECS - 1)\n"),
+    "arrival-a-day-late": (ARRIVAL, "        .checked_add(DAY_SECS - soonest", "        .checked_add(2 * DAY_SECS - soonest"),
+    "arrival-forgets-yesterday": (ARRIVAL, "self.earlier = if next { self.amount } else { 0 };", "let _ = next;\n            self.earlier = 0;"),
+    "arrival-never-forgets": (ARRIVAL, "self.earlier = if next { self.amount } else { 0 };", "let _ = next;\n            self.earlier = self.amount;"),
+    "arrival-forgets-the-last": (ARRIVAL, "        self.amount = self\n            .amount\n            .checked_add(amount)\n            .ok_or(StakingError::Overflow)?;", "        self.amount = amount;"),
+    "arrival-wraps": (ARRIVAL, "            .amount\n            .checked_add(amount)\n            .ok_or(StakingError::Overflow)?;", "            .amount\n            .wrapping_add(amount);"),
+    "arrival-keeps-earlier": (ARRIVAL, "self.earlier = self.earlier.saturating_sub(amount - last);", ""),
+    "arrival-takes-twice": (ARRIVAL, "self.earlier.saturating_sub(amount - last)", "self.earlier.saturating_sub(amount)"),
+    "arrival-earlier-first": (ARRIVAL, "        let last = amount.min(self.amount);\n        self.amount -= last;\n        self.earlier = self.earlier.saturating_sub(amount - last);", "        let first = amount.min(self.earlier);\n        self.earlier -= first;\n        self.amount = self.amount.saturating_sub(amount - first);"),
     # Sums that can't go wrong, and still must not wrap around if they do.
     "total-wraps-up": (CONFIG, "            .checked_add(amount)\n            .ok_or(StakingError::Overflow)?;", "            .wrapping_add(amount);"),
     "total-stops-at-zero": (CONFIG, "            .checked_sub(amount)\n            .ok_or(StakingError::Overflow)?;", "            .saturating_sub(amount);"),
@@ -166,6 +194,7 @@ BUGS = {
     # Events.
     "event-mint-wrong-tiny": (MINT, "        ram,\n        tiny,\n    });", "        ram,\n        tiny: ram,\n    });"),
     "event-stake-wrong-after": (STAKE, "staked_after: accounts.position.staked,", "staked_after: amount,"),
+    "event-move-wrong-after": (MOVE, "staked_after: accounts.to.staked,", "staked_after: from.staked,"),
     # The link.
     "uri-by-anyone": (URI, ", has_one = authority", ""),
     "uri-of-any-mint": (URI, RAM_MINT, ""),

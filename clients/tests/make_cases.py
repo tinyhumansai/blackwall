@@ -19,7 +19,7 @@ from solders.transaction import VersionedTransaction
 
 HERE = Path(__file__).parent
 ME = str(Keypair.from_seed(bytes([7] * 32)).pubkey())
-AGENT, OTHER = (str(Pubkey.from_bytes(bytes([n] * 32))) for n in (9, 5))
+AGENT, OTHER, NEXT = (str(Pubkey.from_bytes(bytes([n] * 32))) for n in (9, 5, 6))
 SYSTEM = "11111111111111111111111111111111"
 COMPUTE = "ComputeBudget111111111111111111111111111111"
 TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
@@ -212,16 +212,20 @@ def stakes():
         "stake": {"ram": ram, "agent": AGENT},
         "unstake": {"ram": ram, "agent": AGENT},
         "withdraw": {"agent": AGENT},
+        "move_stake": {"ram": ram, "agent": AGENT, "to": NEXT},
+        # The same call, when RAM moved to the first agent before.
+        "move_stake_again": {"ram": ram, "agent": AGENT, "to": NEXT},
     }
     out = []
-    for call, order in asked.items():
+    for title, order in asked.items():
         found = []  # which step is the call, and what it is
-        tx = change(good[call], lambda s: found.extend(s))
+        tx = change(good[title], lambda s: found.extend(s))
+        call = title.removesuffix("_again")
         at = next(i for i, s in enumerate(found) if s[0] == STAKING)
         accounts, size = found[at][1], len(found[at][2])
 
         def case(name, refuse, edit=None, **other):
-            out.append({"case": f"{call}: {name}", "refuse": refuse, "call": call,
+            out.append({"case": f"{title}: {name}", "refuse": refuse, "call": call,
                         **order, **other,
                         "transaction": change(tx, edit) if edit else tx})
 
@@ -250,13 +254,14 @@ def stakes():
                 case(f"asked for another {name}", amount, **{name: value - 1})
         for i in range(len(accounts)):
             why = ("wrong owner" if i == 0 else
-                   "wrong agent" if (call, i) == ("stake", 1) else
+                   "wrong agent" if (call, i) in (("stake", 1), ("move_stake", 1)) else
                    "unknown token program" if (call, i) in (
                        ("mint_ram", 11), ("unlock", 8)) else "wrong accounts")
             case(f"account {i} is another", why, account(at, i, OTHER))
         case("an account more", "wrong accounts", more(at, OTHER))
         case("an account less", "wrong accounts", lambda s: s[at][1].pop(2))
-        case("only its first account", "*" if call == "stake" else "wrong accounts",
+        case("only its first account", 
+             "*" if call in ("stake", "move_stake") else "wrong accounts",
              lambda s: s[at][1].__delitem__(slice(1, None)))
         case("no accounts", "*", lambda s: s[at][1].clear())
         if "nft" in order:
@@ -265,6 +270,15 @@ def stakes():
         if "agent" in order:
             case("asked for another agent", "wrong agent" if call == "stake"
                  else "wrong accounts", agent=OTHER)
+        if "to" in order:
+            case("asked to move elsewhere", "wrong agent", to=OTHER)
+            case("the other way around", "wrong agent", agent=NEXT, to=AGENT)
+            case("what came to the other agent", "wrong accounts",
+                 lambda s: s[at][1].__setitem__(4, s[at][1][6]))
+            case("from the stake it goes to", "wrong accounts",
+                 lambda s: s[at][1].__setitem__(3, s[at][1][5]))
+        if title == "move_stake_again":
+            case("without what came before", "", account(at, 4, STAKING))
         if found[0][0].startswith("AToken"):
             for i in range(6):
                 case(f"its token account: account {i} is another", extra,

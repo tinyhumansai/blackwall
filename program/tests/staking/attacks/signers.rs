@@ -59,6 +59,13 @@ fn every_instruction_needs_its_signature() {
         position: position_key(&victim.pk(), &agent),
     };
     unsigned(&mut env, &thief, accounts, args::Unstake { amount }.data());
+    let accounts = env.move_accounts(&victim, &agent, &thief.pk());
+    unsigned(
+        &mut env,
+        &thief,
+        accounts,
+        args::MoveStake { amount }.data(),
+    );
     let accounts = staking::accounts::SetTarget {
         authority: env.deployer.pubkey(),
         config: config_key(),
@@ -90,6 +97,10 @@ fn nobody_else_can_touch_a_position_or_a_lock() {
     let deployer = env.deployer.insecure_clone();
     for signer in [&thief.key, &deployer] {
         fails(env.unstake_from(signer, position, RAM), SEEDS);
+        let mut accounts = env.move_accounts(&victim, &agent, &deployer.pubkey());
+        accounts.owner = signer.pubkey();
+        let args = args::MoveStake { amount: RAM };
+        fails(env.call(accounts, args, signer), SEEDS);
         let mut accounts = env.unlock_accounts(&victim, 0);
         accounts.holder = signer.pubkey();
         fails(env.call(accounts, args::Unlock {}, signer), TOKEN_OWNER);

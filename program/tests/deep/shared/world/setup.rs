@@ -76,6 +76,7 @@ impl World {
             tiny: [funds; USERS],
             ram: [0; USERS],
             stakes: Default::default(),
+            came: Default::default(),
             locks: Default::default(),
             ids,
             used: [(0, ids[0])].into(),
@@ -242,6 +243,7 @@ fn strange_accounts(
     for user in users {
         strange.extend([user.pk(), user.tiny, user.ram]);
         strange.extend(agents.iter().map(|agent| position_key(&user.pk(), agent)));
+        strange.extend(agents.iter().map(|agent| arrival_key(&user.pk(), agent)));
     }
     strange.push(collection_key());
 

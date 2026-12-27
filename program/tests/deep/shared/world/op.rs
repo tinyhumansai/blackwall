@@ -8,6 +8,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
     Position(usize, usize),
+    Arrival(usize, usize),
     Lock(usize),
     Nft(usize),
     Slot(usize, usize),
@@ -17,7 +18,7 @@ impl Place {
     /// Whether it is at an address that comes from this lock's id.
     pub fn is_of(&self, n: usize) -> bool {
         match *self {
-            Place::Position(..) => false,
+            Place::Position(..) | Place::Arrival(..) => false,
             Place::Lock(m) | Place::Nft(m) | Place::Slot(m, _) => m == n,
         }
     }
@@ -59,6 +60,14 @@ pub enum Op {
     Withdraw {
         u: usize,
         a: usize,
+    },
+    /// From agent `a` to agent `b`. It can leave out what came to the first one before.
+    Move {
+        u: usize,
+        a: usize,
+        b: usize,
+        amount: u64,
+        told: bool,
     },
     // Through the token programs, unseen by this one.
     SendRam {
@@ -187,6 +196,7 @@ impl World {
     pub fn address(&self, place: Place) -> Pubkey {
         match place {
             Place::Position(u, a) => position_key(&self.users[u].pk(), &self.agents[a]),
+            Place::Arrival(u, a) => arrival_key(&self.users[u].pk(), &self.agents[a]),
             Place::Lock(n) => lock_of(&self.nfts[n]),
             Place::Nft(n) => self.nfts[n],
             Place::Slot(n, slot) => self.nft_slot(n, slot),
@@ -250,6 +260,19 @@ impl World {
             Op::Withdraw { u, a } => {
                 let accounts = env.withdraw_accounts(user(u), &self.agents[a]);
                 (instruction(accounts, ix::Withdraw {}), u)
+            }
+            Op::Move {
+                u,
+                a,
+                b,
+                amount,
+                told,
+            } => {
+                let (from, to) = (&self.agents[a], &self.agents[b]);
+                let mut accounts = env.move_accounts(user(u), from, to);
+                // Not what is there now: an earlier step of this transaction may change that.
+                accounts.from_arrival = told.then(|| arrival_key(&pk(u), from));
+                (instruction(accounts, ix::MoveStake { amount }), u)
             }
             Op::SendRam { u, to, amount } => (ram(u, &user(to).ram, amount), u),
             Op::DonateRam { u, amount } => (ram(u, &ram_vault_key(), amount), u),

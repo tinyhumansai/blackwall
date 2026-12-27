@@ -47,6 +47,7 @@ and the library passes one inside it.
 - `instructions/admin/set_target.rs` `set_target`: `` let now = Clock::get()?.unix_timestamp; ``
 - `instructions/initialize.rs` `initialize`: `` target_set_at: Clock::get()?.unix_timestamp, ``
 - `instructions/mint_ram.rs` `mint_ram`: `` check_lock_id(id, Clock::get()?.unix_timestamp)?; ``
+- `instructions/move_stake.rs` `move_stake`: `` let counts_from = start_after(Clock::get()?.unix_timestamp)?; ``
 - `state/config.rs` `unlock_time`: `` Clock::get()? ``
 - `tokens/metadata.rs` `pay_rent_for`: `` let rent = Rent::get()?.minimum_balance(size); ``
 
@@ -83,8 +84,10 @@ sees there. The line itself runs with every `initialize` and `mint_ram`.
 ## Closing an account
 
 Fails if the account is its own destination, or if the SOL of both doesn't fit a `u64`. The
-destination signs, and a lock or a position can't. There is far less SOL than that.
+destination signs, and none of the program's own accounts can. There is far less SOL than that.
 
+- `instructions/move_stake.rs` `move_stake`: `` arrival.close(accounts.owner.to_account_info())?; ``
+- `instructions/move_stake.rs` `move_stake`: `` from.close(accounts.owner.to_account_info())?; ``
 - `instructions/unlock.rs` `unlock`: `` accounts.lock.close(accounts.holder.to_account_info())?; ``
 - `instructions/withdraw.rs` `withdraw`: `` position.close(accounts.owner.to_account_info())?; ``
 

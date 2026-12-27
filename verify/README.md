@@ -22,7 +22,8 @@ to a model, and compares them after each. Between those it forges: it takes a tr
 would work, puts wrong accounts or somebody else's into it, and expects an account check to
 refuse it. One input in four is about `initialize` instead.
 
-In a minute on one core it catches 114 of the 122 bugs in `bugs.py`. The other eight need what no
+In a minute on one core it caught 114 of the 122 bugs that `bugs.py` had before `move_stake`. That
+count was not made again with the bugs of `move_stake`. The other eight need what no
 transaction can make: sums past 64 bits, a RAM mint without metadata, or a TINY mint that
 Token-2022 can't read. `attacks/broken_state.rs` and `direct/` catch those.
 

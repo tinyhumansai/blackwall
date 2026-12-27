@@ -5,6 +5,7 @@
 //! - `mint_ram`, `burn_ram`, `unlock`: TINY into a lock and back. The last two are for whoever
 //!   holds the lock's NFT.
 //! - `stake`, `unstake`, `withdraw`: RAM into a position and back.
+//! - `move_stake`: staked RAM from one agent to another.
 //!
 //! In an accounts struct, `Signer` and `mut` say who must sign and what may change. Anchor
 //! checks all of it before the handler runs, and these checks return in several structs:
@@ -27,6 +28,7 @@ mod admin;
 mod burn_ram;
 mod initialize;
 mod mint_ram;
+mod move_stake;
 mod stake;
 mod unlock;
 mod unstake;
@@ -36,6 +38,7 @@ pub use admin::*;
 pub use burn_ram::*;
 pub use initialize::*;
 pub use mint_ram::*;
+pub use move_stake::*;
 pub use stake::*;
 pub use unlock::*;
 pub use unstake::*;

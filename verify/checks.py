@@ -36,7 +36,8 @@ DATA_OF = ("program.programdata_address()?", "Some(Pubkey::find_program_address(
 NOT_PLANTED = {
     "Initialize.vault:token::mint": "there is no other mint yet that the vault could get",
     "Initialize.tiny_mint:mint::token_program": "without it, creating the vault fails: a token program makes no account for a mint of the other",
-    **dict.fromkeys(["Initialize.authority:mut", "MintRam.owner:mut", "Stake.owner:mut"],
+    **dict.fromkeys(["Initialize.authority:mut", "MintRam.owner:mut", "Stake.owner:mut",
+                     "MoveStake.owner:mut"],
                     "Anchor doesn't compile a payer that isn't writable"),
 }
 

@@ -30,6 +30,7 @@ impl World {
                 assert_eq!(env.balance(&nft_account(&holder, &nft)), 1);
             }
             for (a, agent) in self.agents.iter().enumerate() {
+                self.check_arrival(u, a);
                 let Some(want) = self.stakes[u][a] else {
                     assert!(env.is_gone(&position_key(&owner, agent)));
                     continue;
@@ -41,7 +42,8 @@ impl World {
                 );
                 // No open position ever holds less than the smallest stake.
                 assert!(position.staked >= MIN_STAKE || position.staked == 0);
-                assert!(position.staked + position.pending >= MIN_STAKE);
+                // What cools down can be less, once the rest has moved to another agent.
+                assert!(position.staked + position.pending > 0);
                 ram += position.staked + position.pending;
                 counting += position.staked;
             }
@@ -53,5 +55,21 @@ impl World {
         assert_eq!(env.balance(&ram_vault_key()), ram);
         assert_eq!(env.config().total_staked, counting);
         assert_eq!(env.ram_supply(), minted - self.burned_directly);
+    }
+
+    /// Rule 12: what counts for the agent, today and on the days around it.
+    fn check_arrival(&self, u: usize, a: usize) {
+        let (env, owner, agent) = (&self.env, self.users[u].pk(), self.agents[a]);
+        let there = !env.is_gone(&arrival_key(&owner, &agent));
+        assert_eq!(there, self.arrivals[u][a].is_some());
+        let staked = self.stakes[u][a].map_or(0, |held| held.active);
+        let today = env.now() - env.now() % DAY;
+        // Yesterday too, for a server whose clock is behind.
+        for day in (-1..=2).map(|n| today + n * DAY) {
+            let came = self.arrivals[u][a].iter().flatten();
+            let later: u64 = came.filter(|part| day < part.1).map(|part| part.0).sum();
+            let want = staked.saturating_sub(later);
+            assert_eq!(env.counts(&owner, &agent, day), want);
+        }
     }
 }

@@ -5,7 +5,7 @@
 | `lib.rs` | The program id and the list of instructions |
 | `instructions/` | One file for each instruction: its accounts and what it does |
 | `instructions/admin/` | What the authority can do: cooldown, pause, target, the RAM mint's link, handing over |
-| `state/` | The accounts `Config`, `Position` and `Lock`, and their accounting |
+| `state/` | The accounts `Config`, `Position`, `Arrival` and `Lock`, and their accounting |
 | `curve.rs` | What a mint costs. Its tests are in `curve/tests.rs` |
 | `checks/` | Who holds a lock, which ids are new, limits on settings, which mint can be TINY, and the wait |
 | `tokens/` | Moving tokens into and out of the vaults, a lock's NFT, the collection those are in, and the metadata of mints |
@@ -33,8 +33,11 @@ struct at the top of the file. The handler checks what was asked, changes the nu
 6. **`unlock`** pays that TINY to the NFT's holder after the wait. When nothing is left in the
    lock, it burns the NFT and closes everything the mint created.
 
+Between steps 2 and 3, **`move_stake`** can make it count for another agent. The RAM goes from
+one `Position` to another, and an `Arrival` says from which day it counts there. No tokens move.
+
 Steps 2 to 4 are optional. RAM and NFTs change hands separately and without this program:
 RAM alone can be staked but frees nothing, and an NFT alone needs RAM to open its lock. Only
-steps 1 and 2 stop while the program is paused.
+steps 1 and 2, and moving a stake, stop while the program is paused.
 
 What must always hold is listed in [`docs/ram.md`](../../docs/ram.md#what-must-always-hold).
