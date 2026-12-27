@@ -31,6 +31,8 @@ type options struct {
 	commit, old, lock, site  string
 	rpcFile, key, programKey string
 	program, seed            string
+	hash                     string
+	siteDown                 bool
 	retired, lose, buffer    string
 	price                    uint64
 	gap                      time.Duration
@@ -47,6 +49,8 @@ func parseOptions(args []string, out io.Writer) (options, error) {
 	f.StringVar(&o.files, "files", "", "folder with the files that the site must serve: ram.json, locks.json and their pictures")
 	f.StringVar(&o.source, "source", "https://github.com/tinyhumansai/blackwall", "where anyone can get the source")
 	f.StringVar(&o.commit, "commit", "", "the commit to deploy; the current one if empty")
+	f.StringVar(&o.hash, "hash", "", "for the steps that put a file on chain: the hash that a build on another computer gave. No other file is taken")
+	f.BoolVar(&o.siteDown, "site-down", false, "for the upgrade step: go on although the site doesn't answer. Its server must be able to read moves when it is back")
 	f.StringVar(&o.old, "old", "", "old addresses that nothing may name any more, separated by commas")
 	f.StringVar(&o.lock, "lock", "", `a lock's NFT whose metadata the site serves, or "none" if there is no lock yet`)
 	f.StringVar(&o.site, "site", "", "only with localnet: a site on this computer instead of "+home)
@@ -73,7 +77,7 @@ func parseOptions(args []string, out io.Writer) (options, error) {
 // need makes sure that these flags were given.
 func (o options) need(names ...string) error {
 	given := map[string]string{
-		"app": o.app, "files": o.files, "rpc-file": o.rpcFile, "key": o.key, "program-key": o.programKey, "lock": o.lock, "retired": o.retired,
+		"app": o.app, "files": o.files, "rpc-file": o.rpcFile, "key": o.key, "program-key": o.programKey, "hash": o.hash, "lock": o.lock, "retired": o.retired,
 	}
 	var missing []string
 	for _, name := range names {
@@ -134,12 +138,15 @@ func (o options) rightChain(genesis solana.Hash) error {
 
 // web is the client for the site. With -site it goes there instead.
 func (o options) web() *http.Client {
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 30 * time.Second, Transport: fresh}
 	if o.site != "" {
 		client.Transport = elsewhere{o.site}
 	}
 	return client
 }
+
+// fresh makes a new connection for every question: a balancer picks the server for a connection.
+var fresh = &http.Transport{Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true, ForceAttemptHTTP2: true}
 
 // elsewhere sends what is meant for our site to another address.
 type elsewhere struct{ to string }
@@ -154,5 +161,5 @@ func (e elsewhere) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	r = r.Clone(r.Context())
 	r.URL.Scheme, r.URL.Host, r.Host = to.Scheme, to.Host, to.Host
-	return http.DefaultTransport.RoundTrip(r)
+	return fresh.RoundTrip(r)
 }

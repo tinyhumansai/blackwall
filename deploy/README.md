@@ -4,7 +4,8 @@ One command puts the program on chain, step by step. Each step can be stopped an
 looks at the chain first and does only what is missing. Without `-send` a step simulates and
 sends nothing. With it, you type the program's address before the first transaction.
 
-It never shows the RPC address, which holds a key. After a 401 or 403 from the RPC server it
+Until you have typed it, nothing leaves this computer with a signature, simulations included. The tool
+never shows the RPC address, which holds a key. After a 401 or 403 from the RPC server it
 sends nothing more; after a 429 it waits.
 
 ## What you need
@@ -31,8 +32,9 @@ go run . ids -app ../../app -program <address> -seed <RAM seed>
 
 # 2. Nothing below this line changes a file in git.
 go run . build
-go run . preflight  $D $S -program-key program.json
-go run . deploy     $D $S -program-key program.json -send
+H="-hash <hash>"   # from a build on another computer: see below
+go run . preflight  $D $S $H -program-key program.json
+go run . deploy     $D $S $H -program-key program.json -send
 go run . initialize $D $S -send
 go run . publish    $D -send
 go run . open       $D $S -send
@@ -52,6 +54,7 @@ Leave `-send` out first, and read what a step would do.
 | `open` | Compares the bytes, the settings, the mints and the vaults, checks that the site's pages and server use these addresses, and ends the pause |
 | `summary` | Shows the addresses, transactions, costs and links |
 | `upgrade` | Replaces the program that is live. See below |
+| `pause`, `unpause` | Stops or allows minting, staking and moves. See below |
 | `refund` | Closes the buffers of uploads that nobody finishes, and gets their SOL back |
 | `retire` | Reports what an old deployment holds |
 
@@ -70,6 +73,12 @@ pictures once, as soon as the token exists, and keep what they got. So `initiali
 any of them is missing, old, of the wrong type, or closed to other sites. `-lock` names a lock's
 NFT that the site knows. With `none`, only its answer for an unknown lock is checked.
 
+**`-hash` is what another computer got.** `preflight`, `deploy` and `upgrade` take no other file: the
+one in `target/verified` is as safe as this computer is. Whoever makes the second build runs
+`go run . build -commit <commit>` in their own clone, or `solana-verify build --library-name staking
+--arch v3` and `solana-verify get-executable-hash target/deploy/staking.so`, and sends you the hash by
+another way than the file. The tool shows it where you type the address.
+
 **A commit after the build** needs a new build, or `-commit` with the one that was built.
 
 ## An upgrade
@@ -79,23 +88,54 @@ positions and vaults stay as they are.
 
 ```sh
 go run . build
-go run . upgrade $D          # says what it costs, and sends nothing
-go run . upgrade $D -send
-go run . publish $D -send    # replaces the interface and the record, and has it verified
+go run . build -commit <the live one>   # the way back, ready before you need it
+go run . upgrade $D $H                  # says what it costs, and sends nothing
+go run . upgrade $D $H -send
+go run . publish $D -send               # replaces the interface and the record, and has it verified
 ```
 
-**The order matters** for the version that can move stakes. Once someone has moved RAM, a server that
-doesn't know about that fails for the agent it went to:
+**The addresses are those of the commit** that is deployed, not of what is checked out. `upgrade`
+refuses if the two differ, if the program file doesn't have them, or if they don't give the RAM that is
+live. If the commit doesn't contain the one that is live, or nobody knows which that is, you type the
+start of the live program's hash as well.
+
+**The order matters** for the first version that can move stakes. Once someone has moved RAM, a server
+that doesn't know about that fails for the agent it went to:
 
 1. The new server runs on every replica, with moves off. `upgrade` asks the site's `/api/ram` ten
-   times first, and stops if an answer lacks `moves` or says that they are on.
+   times, each on a new connection, and stops if an answer lacks `moves` or says that they are on. That
+   can still miss a server, so look at the image of every one:
+   `kubectl get pods -A -o custom-columns=POD:.metadata.name,IMAGE:.spec.containers[*].image`
 2. `upgrade`, then `publish`.
-3. Turn moves on in the server. From step 2 on, never put back a server older than that of step 1.
-   Turning moves off is always safe.
+3. Turn moves on in the server.
+
+If the site is down and the upgrade can't wait, `-site-down` goes on without an answer. An answer that
+is wrong still stops it. Once the live program can move stakes, later upgrades ask the site nothing.
+
+**The ways back** at each point:
+
+| After | To go back |
+| --- | --- |
+| 1, the server | Put the old server back. Nothing on chain knows of it |
+| an upload that stopped | `refund`. The old program never stopped running |
+| 2, the upgrade | Leave moves off, or `upgrade` to the old commit, then `publish` it. But anyone can call `move_stake` without our site from the moment it is live. So the server of step 1 stays |
+| 3, moves on | Turn moves off: that is enough if only the site is wrong. If the program is, `pause`, then turn moves off, `upgrade` to the old commit, `publish`, `unpause` |
+
+```sh
+go run . upgrade $D -commit <old one> -hash <its hash> -send
+go run . publish $D -commit <old one> -send
+```
+
+- With the old program nobody can move a stake. Everything else works on every account, and RAM that
+  moved can be unstaked and withdrawn like any other.
+- What moved and still waits is on chain in an `Arrival`, which the old program leaves alone. Only the
+  new server reads those. **From step 2 on, never put back a server older than that of step 1**, whatever
+  program is live. Turning moves off is always safe.
+- The new program can come back at any time, and goes on with the same accounts.
 
 `upgrade` compares the program with the build and does nothing if they are the same. Otherwise it
 checks the addresses, the commit, who may upgrade, the server and the balance, and says which hash
-replaces which. Then it uploads, upgrades, compares every byte, and waits until the program can be
+replaces which. Then it uploads, compares the buffer on chain with `-hash`, upgrades, compares every byte, and waits until the program can be
 called. Give `-app` too, and it also checks the addresses in the application.
 
 **It can be stopped at any point.** Until the last transaction the old program runs, and the next run
@@ -122,6 +162,19 @@ account extended first, by 10,240 bytes or more (SIMD-0431). Anyone may do that.
 rule holds, because SIMD-0685 will remove the instruction. The loader changes a program once in a slot,
 and nobody can call the program for the rest of that slot. So people can see a failed transaction for
 less than a second, and a second time after an extension.
+
+## A pause
+
+```sh
+go run . pause $D            # says what it would do
+go run . pause $D -send
+go run . unpause $D -send
+```
+
+A pause stops `mint_ram`, `stake` and `move_stake`. `burn_ram`, `unlock`, `unstake` and `withdraw` never
+look at it, so nobody is locked in. Only the authority can do it, with one signature. Neither step needs
+a build, the site or a clean checkout. `open` is for the launch: it also checks the site and that the
+settings are still the first ones, which they needn't be later.
 
 ## Verification
 
@@ -163,8 +216,9 @@ is in `target/rehearsal`. Delete that folder after a change to the program, or i
 A second rehearsal upgrades the live program. It puts mainnet's exact bytes at their real address, on
 a chain with throwaway keys, and makes locks, stakes and RAM that is cooling down. Then it stops the
 upgrade at every kind of transaction, gives it up once, and finishes it. All accounts must be the
-same afterwards, byte for byte, and everything must still work on them. To unlock and withdraw it
-copies the old accounts to a new chain with earlier times, as above.
+same afterwards, byte for byte, and everything must still work on them. It pauses and ends that, moves
+RAM, goes back to the live program, takes the moved RAM out with that one, and goes forward again. To
+unlock and withdraw it copies the accounts to a new chain with earlier times, as above.
 
 ```sh
 LIVE_PROGRAM=<file> NEW_PROGRAM=<file> NEW_COMMIT=<commit> PUBLIC_PROGRAMS=<folder> \

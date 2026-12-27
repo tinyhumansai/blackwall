@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gagliardetto/solana-go"
@@ -24,12 +25,19 @@ var elfLength = solana.MustPublicKeyFromBase58("EhisBfVtGvEA8bVCVN5VMaYEaX6iTfoU
 // leastExtension is the least by which the loader extends an account, except near its greatest size.
 const leastExtension = 10_240
 
-// afterUpgrade is the rest of the order that README.md explains.
-const afterUpgrade = `  next, in this order:
+// What comes after an upgrade. README.md explains the order.
+const (
+	nextWithMoves = `  next, in this order:
   1. publish: until then explorers show the old interface, and a program that isn't verified
   2. turn moves on in the site's server
   from now on never put back a server older than the one that runs now: it can't read moved RAM, and
   fails for every agent that has some. Turning moves off again is always safe`
+	nextWithoutMoves = `  next: publish. Until then explorers show another interface, and a program that isn't verified
+  this program can't move stakes, so moves must be off in the site's server
+  if anyone has ever moved RAM, that stays on chain. Never put back a server that can't read it`
+	lookYourself = `  careful: nothing here shows how many servers answered. Look at the image of each one:
+    kubectl get pods -A -o custom-columns=POD:.metadata.name,IMAGE:.spec.containers[*].image,READY:.status.containerStatuses[*].ready`
+)
 
 // liveCode is what the loader holds for a program.
 type liveCode struct {
@@ -76,23 +84,29 @@ func (l *liveCode) is(file []byte) bool {
 // size is that of the account.
 func (l *liveCode) size() int { return codeHeader + len(l.code) }
 
+// resizes is whether the loader gives the account the size of the new file itself.
+func resizes(ctx context.Context, c *chain) (bool, error) {
+	feature, err := c.account(ctx, elfLength)
+	if err != nil || feature == nil {
+		return false, err
+	}
+	data := feature.Data.GetBinary()
+	return len(data) == 9 && data[0] == 1, nil
+}
+
 // extension is by how many bytes the account has to grow before the upgrade.
 func (l *liveCode) extension(ctx context.Context, c *chain, file []byte) (int, error) {
 	if len(l.code) >= len(file) {
 		return 0, nil
 	}
-	feature, err := c.account(ctx, elfLength)
-	if err != nil {
+	if done, err := resizes(ctx, c); done || err != nil {
 		return 0, err
-	}
-	if feature != nil && len(feature.Data.GetBinary()) == 9 && feature.Data.GetBinary()[0] == 1 {
-		return 0, nil // The upgrade does it.
 	}
 	return max(len(file)-len(l.code), leastExtension), nil
 }
 
 func (w *work) upgrade(ctx context.Context) error {
-	file, err := w.builds.file()
+	file, err := w.toDeploy()
 	if err != nil {
 		return err
 	}
@@ -115,7 +129,11 @@ func (w *work) upgrade(ctx context.Context) error {
 	if err := waitForProgram(ctx, w.chain, old.address); err != nil {
 		return err
 	}
-	w.say("%s", afterUpgrade)
+	if canMove(file) {
+		w.say("%s", nextWithMoves)
+	} else {
+		w.say("%s", nextWithoutMoves)
+	}
 	return nil
 }
 
@@ -124,11 +142,11 @@ func (w *work) upgrade(ctx context.Context) error {
 func (w *work) replace(ctx context.Context, old *liveCode, file []byte) error {
 	c, id := w.chain, w.project.program
 	w.say("  on chain   %d bytes, hash %s\n  the build  %d bytes, hash %s, commit %s", len(old.code), codeHash(old.code), len(file), codeHash(file), w.commit)
-	if err := errors.Join(old.ours(c), w.sameIds(), checkCommit(ctx, w.repo, w.source, w.commit),
-		w.site().readsMoves(ctx), w.enoughToUpgrade(ctx, old, file)); err != nil {
+	if err := errors.Join(old.ours(c), w.sameIds(), w.sameRAM(ctx), checkCommit(ctx, w.repo, w.source, w.commit),
+		w.serversReady(ctx, old, file), w.enoughToUpgrade(ctx, old, file), w.contains(ctx, old)); err != nil {
 		return err
 	}
-	w.say("  checked: build, addresses, commit, authority, server, balance")
+	w.say("  checked: build, addresses, RAM, commit, authority, server, balance")
 	buffer, err := (upload{chain: c, between: 5 * w.poll, onError: 2 * time.Second}).run(ctx, file)
 	if err != nil {
 		return err
@@ -148,8 +166,106 @@ func (w *work) replace(ctx context.Context, old *liveCode, file []byte) error {
 	if err := waitForProgram(ctx, c, old.address); err != nil {
 		return err
 	}
+	if err := w.sameBuffer(ctx, buffer, file); err != nil {
+		return err
+	}
 	ix := upgradeProgram(old.address, id, buffer, key)
 	return c.do(ctx, "upgrading the program", 100_000, []solana.Instruction{ix})
+}
+
+// sameBuffer reads what is about to go live once more, and compares it with -hash.
+func (w *work) sameBuffer(ctx context.Context, buffer solana.PublicKey, file []byte) error {
+	there, err := w.account(ctx, buffer)
+	if err != nil {
+		return err
+	}
+	if there == nil || there.Owner != loader {
+		return errors.New("the buffer is gone")
+	}
+	code, err := bufferCode(there.Data.GetBinary(), w.key, len(file))
+	if err != nil {
+		return err
+	}
+	if got := codeHash(code); got != w.hash {
+		return fmt.Errorf("the buffer %s has the hash %s, not %s: nothing was upgraded", buffer, got, w.hash)
+	}
+	w.say("  the buffer on chain has the hash %s", w.hash)
+	return nil
+}
+
+// sameRAM makes sure that the commit's seed gives the RAM that is live.
+func (w *work) sameRAM(ctx context.Context) error {
+	p := w.project
+	config := p.config()
+	there, err := w.account(ctx, config)
+	if err != nil {
+		return err
+	}
+	if there == nil || there.Owner != p.program {
+		w.say("  it isn't initialized, so there is no RAM yet")
+		return nil
+	}
+	if _, err := checkMint(ctx, w.chain, p.ramMint, &config, 6, ""); err != nil {
+		return fmt.Errorf("the RAM of this commit isn't the live one: %w", err)
+	}
+	return nil
+}
+
+// contains finds out whether the commit has everything that is live. If it doesn't, or nobody knows,
+// a person has to say so once more.
+func (w *work) contains(ctx context.Context, old *liveCode) error {
+	live, err := w.liveCommits(ctx, old)
+	if err != nil {
+		return err
+	}
+	for _, commit := range live {
+		if _, err := git(ctx, w.repo, "merge-base", "--is-ancestor", commit, w.commit); err == nil {
+			w.say("  the commit contains %s, which is live", commit)
+			return nil
+		}
+	}
+	if len(live) == 0 {
+		w.say("  careful: neither a build here nor the record on chain says which commit is live,\n  so nobody knows whether %s contains it", w.commit)
+	} else {
+		w.say("  careful: %s doesn't contain %s, which is live. Whatever that added or repaired is gone after this", w.commit, strings.Join(live, " or "))
+	}
+	w.replaces = codeHash(old.code)[:8]
+	return nil
+}
+
+// liveCommits lists the commits that may be live: those whose build is here with the same hash, and that
+// of the record on chain, if it is about this deployment.
+func (w *work) liveCommits(ctx context.Context, old *liveCode) ([]string, error) {
+	paths, err := w.allBuilds()
+	if err != nil {
+		return nil, err
+	}
+	var live []string
+	for _, path := range paths {
+		file, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if codeHash(file) == codeHash(old.code) {
+			live = append(live, filepath.Base(filepath.Dir(path)))
+		}
+	}
+	if len(live) > 0 {
+		return live, nil
+	}
+	there, err := w.account(ctx, recordAddress(w.key, w.project.program))
+	if err != nil || there == nil || there.Owner != verifier {
+		return nil, err
+	}
+	if says, err := parseRecord(there.Data.GetBinary()); err == nil && says.slot == old.slot {
+		live = append(live, says.commit)
+	}
+	return live, nil
+}
+
+// allBuilds lists the program files that the build step made here.
+func (w *work) allBuilds() ([]string, error) {
+	return filepath.Glob(filepath.Join(filepath.Dir(w.builds.folder()), "*", "staking.so"))
 }
 
 func (l *liveCode) ours(c *chain) error {
@@ -168,11 +284,15 @@ func (w *work) enoughToUpgrade(ctx context.Context, old *liveCode, file []byte) 
 	if err != nil {
 		return err
 	}
+	fits, err := resizes(ctx, w.chain)
+	if err != nil {
+		return err
+	}
 	size := old.size() + more
-	if more == 0 && len(old.code) < len(file) {
+	if fits {
 		size = codeHeader + len(file)
 	}
-	grown, err := w.rent(ctx, size)
+	resized, err := w.rent(ctx, size)
 	if err != nil {
 		return err
 	}
@@ -192,27 +312,55 @@ func (w *work) enoughToUpgrade(ctx context.Context, old *liveCode, file []byte) 
 	if err != nil {
 		return err
 	}
-	stays := grown - min(old.lamports, grown)
+	// Less than nothing if the new file is smaller.
+	stays := int64(resized) - int64(old.lamports)
 	fees := w.uploadFees(file)
 	needs := full - min(paid, full) + fees + laterSteps
+	back := int64(full)
 	if more > 0 {
-		needs += stays
+		needs += uint64(max(stays, 0))
+	} else {
+		back -= stays
 	}
-	w.say("  the code's account grows from %d to %d bytes, and this stays: %s", old.size(), size, sol(int64(stays)))
+	where := "stays"
+	if stays < 0 {
+		where = "comes out of it"
+	}
+	w.say("  the code's account goes from %d to %d bytes, and this %s: %s", old.size(), size, where, sol(max(stays, -stays)))
 	w.say("  the buffer holds %s, of which %s is paid already", sol(int64(full)), sol(int64(paid)))
-	back := full
-	if more == 0 {
-		back -= min(stays, full)
-	}
-	w.say("  the upgrade gives %s of it back", sol(int64(back)))
+	w.say("  the upgrade gives %s of it back", sol(back))
 	w.say("  the fees are at most %s, and publish takes less than %s", sol(int64(fees)), sol(int64(laterSteps)))
 	return w.has(has, needs)
+}
+
+// serversReady makes sure that the site can live with the new program. Only the first version that moves
+// stakes needs that: afterwards nothing about the site may hold up a repair.
+func (w *work) serversReady(ctx context.Context, old *liveCode, file []byte) error {
+	if canMove(old.code) || !canMove(file) {
+		if canMove(old.code) && !canMove(file) {
+			w.say("  careful: this program can't move stakes. Turn moves off in the site's server first")
+		}
+		return nil
+	}
+	err := w.site().readsMoves(ctx)
+	switch {
+	case errors.Is(err, errSiteDown) && w.siteDown:
+		w.say("  careful: %v. When it is back its server must be one that can read moves, with moves off:\n  an older one fails for every agent that someone moved RAM to", err)
+	case errors.Is(err, errSiteDown):
+		return fmt.Errorf("%w. If that can't wait: -site-down", err)
+	case err != nil:
+		return err
+	}
+	w.say("%s", lookYourself)
+	return nil
 }
 
 // asks is how often readsMoves asks, so that it finds a server that is still old among several.
 const asks = 10
 
-// readsMoves makes sure that every server of the site counts RAM that was moved, and doesn't offer moves
+var errSiteDown = errors.New("the site doesn't answer")
+
+// readsMoves makes sure that every server that answers counts RAM that was moved, and doesn't offer moves
 // yet. An older one fails for every agent that someone moved RAM to.
 func (s site) readsMoves(ctx context.Context) error {
 	base, err := url.Parse(s.project.ramURI)
@@ -220,10 +368,18 @@ func (s site) readsMoves(ctx context.Context) error {
 		return err
 	}
 	address := base.JoinPath("..", "api", "ram").String()
+	var down error
 	for range asks {
 		answer, body, err := s.ask(ctx, http.MethodGet, address, nil)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil && answer.StatusCode >= 500 {
+			err = fmt.Errorf("%s answers %d", address, answer.StatusCode)
+		}
 		if err != nil {
-			return err
+			down = fmt.Errorf("%w: %w", errSiteDown, err)
+			continue // Another server may answer, and be the wrong one.
 		}
 		var says struct{ Moves *bool }
 		if answer.StatusCode != http.StatusOK || json.Unmarshal(body, &says) != nil || says.Moves == nil {
@@ -233,7 +389,7 @@ func (s site) readsMoves(ctx context.Context) error {
 			return fmt.Errorf("%s offers moves already, which the program can't do yet: turn them off until the upgrade is done", address)
 		}
 	}
-	return nil
+	return down
 }
 
 // refund closes the buffers that uploads left, and gets their SOL back.
@@ -247,7 +403,7 @@ func (w *work) refund(ctx context.Context) error {
 		buffers = append(buffers, buffer)
 	}
 	// A buffer's address follows from its file, and every build is still here.
-	built, err := filepath.Glob(filepath.Join(filepath.Dir(w.builds.folder()), "*", "staking.so"))
+	built, err := w.allBuilds()
 	if err != nil {
 		return err
 	}

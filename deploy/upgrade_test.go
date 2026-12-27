@@ -28,7 +28,7 @@ func newer(t *testing.T, resizes bool) (*stage, []byte) {
 		s.fake.accounts[elfLength].data[0] = 1
 	}
 	s.answers["/api/ram"] = &answer{200, "application/json", "", `{"moves":false}`}
-	return s, s.commit(testFile(9000))
+	return s, s.commit(s.made(9000, true))
 }
 
 // commit adds a commit to the repository, with this as its verified build.
@@ -54,6 +54,7 @@ func (s *stage) commit(file []byte) []byte {
 	if err := os.WriteFile(path, file, 0o644); err != nil {
 		s.t.Fatal(err)
 	}
+	s.flags["hash"] = codeHash(file)
 	return file
 }
 
@@ -86,7 +87,7 @@ func TestAnUpgrade(t *testing.T) {
 			back -= stays
 		}
 		for _, want := range []string{
-			codeHash(testFile(3000)), codeHash(file),
+			codeHash(s.made(3000, false)), codeHash(file),
 			sol(int64(rent(uint64(bufferHeader + len(file))))), "stays: " + sol(int64(stays)), "gives " + sol(int64(back)),
 		} {
 			if !strings.Contains(s.out.String(), want) {
@@ -169,7 +170,7 @@ func TestAnUnfinishedUpgradeGivesItsSOLBack(t *testing.T) {
 	}
 	s.fake.answer = nil
 	// The buffer is found although the repository is at another commit by now.
-	s.commit(testFile(50))
+	s.commit(s.made(200, true))
 	sent = len(s.fake.sent)
 	if err := s.run("refund"); err != nil || len(s.fake.sent) != sent || !strings.Contains(s.out.String(), sol(int64(s.buffer(file).lamports))) {
 		t.Fatalf("a dry run: %v\n%s", err, &s.out)

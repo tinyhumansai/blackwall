@@ -50,7 +50,12 @@ func readKey(path string) (solana.PrivateKey, error) {
 
 // typeAddress makes a person type the program's address. Nothing is sent without that.
 func typeAddress(in io.Reader, out io.Writer, cluster string, program solana.PublicKey) error {
-	fmt.Fprintf(out, "This sends to %s, for %s\nType that address to go on: ", cluster, program)
+	return typeWord(in, out, fmt.Sprintf("This sends to %s, for %s\nType that address to go on", cluster, program), program.String())
+}
+
+// typeWord makes a person type exactly this.
+func typeWord(in io.Reader, out io.Writer, question, word string) error {
+	fmt.Fprintf(out, "%s: ", question)
 	if f, ok := out.(interface{ Flush() }); ok {
 		f.Flush()
 	}
@@ -58,8 +63,8 @@ func typeAddress(in io.Reader, out io.Writer, cluster string, program solana.Pub
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
-	if strings.TrimSpace(line) != program.String() {
-		return errors.New("that isn't the address: nothing was sent")
+	if strings.TrimSpace(line) != word {
+		return errors.New("that isn't it: nothing was sent")
 	}
 	return nil
 }

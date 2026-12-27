@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"errors"
@@ -27,12 +28,14 @@ var steps = []struct {
 }{
 	{"ids", "compare the addresses everywhere, or write new ones with -program and -seed", false, nil, (*work).ids},
 	{"build", "build the commit twice in Solana's image and test that file", false, nil, (*work).build},
-	{"preflight", "check everything that deploy checks, and send nothing", true, []string{"app", "files", "program-key", "lock"}, (*work).preflight},
-	{"deploy", "upload the program, make it, and compare it with the file", true, []string{"app", "files", "program-key", "lock"}, (*work).deploy},
+	{"preflight", "check everything that deploy checks, and send nothing", true, []string{"app", "files", "program-key", "lock", "hash"}, (*work).preflight},
+	{"deploy", "upload the program, make it, and compare it with the file", true, []string{"app", "files", "program-key", "lock", "hash"}, (*work).deploy},
 	{"initialize", "make RAM and the collection, and pause, in one transaction", true, []string{"files", "lock"}, (*work).initialize},
 	{"publish", "publish the interface and the record of the build, and have it verified", true, nil, (*work).publish},
 	{"open", "check everything again and end the pause", true, []string{"app", "files", "lock"}, (*work).open},
-	{"upgrade", "replace the program with the commit's build: upload, make room, upgrade, compare", true, nil, (*work).upgrade},
+	{"upgrade", "replace the program with the commit's build: upload, make room, upgrade, compare", true, []string{"hash"}, (*work).upgrade},
+	{"pause", "stop minting, staking and moves. Every way out stays open", true, nil, (*work).pause},
+	{"unpause", "end a pause", true, nil, (*work).unpause},
 	{"refund", "close the buffers of uploads that nobody finishes, and get their SOL back", true, nil, (*work).refund},
 	{"retire", "report what an old deployment holds, and close it for good if that is nothing", true, []string{"retired"}, (*work).retire},
 	{"summary", "show the addresses, transactions, costs and links", true, nil, (*work).summary},
@@ -52,6 +55,10 @@ type work struct {
 	key     solana.PublicKey
 	// changes is the program whose address has to be typed.
 	changes solana.PublicKey
+	// goesLive is the hash of the file that this run puts on chain, if it does.
+	goesLive string
+	// replaces is what else has to be typed, if the commit doesn't contain what is live.
+	replaces string
 }
 
 func main() {
@@ -86,7 +93,7 @@ func run(ctx context.Context, args []string, in io.Reader, person bool, out io.W
 		if err := o.need(step.needs...); err != nil {
 			return err
 		}
-		w, err := newWork(ctx, o, out)
+		w, err := newWork(ctx, o, step.name == "ids", out)
 		if err != nil {
 			return err
 		}
@@ -107,12 +114,17 @@ func usage(out io.Writer) {
 	}
 }
 
-func newWork(ctx context.Context, o options, out io.Writer) (*work, error) {
-	p, err := readProject(o.repo)
-	if err != nil {
+// newWork reads the addresses from the commit, or from what is checked out if they are to be changed.
+func newWork(ctx context.Context, o options, checkedOut bool, out io.Writer) (*work, error) {
+	var err error
+	if o.commit, err = git(ctx, o.repo, "rev-parse", "--verify", cmp.Or(o.commit, "HEAD")+"^{commit}"); err != nil {
 		return nil, err
 	}
-	if o.commit, err = git(ctx, o.repo, "rev-parse", "--verify", cmp.Or(o.commit, "HEAD")+"^{commit}"); err != nil {
+	p, err := committedProject(ctx, o.repo, o.commit)
+	if checkedOut {
+		p, err = readProject(o.repo)
+	}
+	if err != nil {
 		return nil, err
 	}
 	b := builds{repo: o.repo, from: o.source, commit: o.commit, out: out}
@@ -129,13 +141,14 @@ func (w *work) onChain(ctx context.Context, do func(*work, context.Context) erro
 	if err != nil {
 		return err
 	}
+	in = bufio.NewReader(in) // One for all answers: it reads ahead.
 	client, hidden := newClient(endpoint, pace{gap: w.gap, wait: 2 * time.Second, tries: 8})
 	out := hidden.writer(w.out)
 	defer out.(*hiding).Flush()
 	w.out, w.builds.out, w.key, w.changes = out, out, key.PublicKey(), w.project.program
 	w.chain = &chain{
 		rpc: client, key: key, price: w.options.price, sending: w.send, out: out, note: w.journal.note,
-		confirm: func() error { return typeAddress(in, out, w.cluster, w.changes) },
+		confirm: func() error { return w.ask(in) },
 		poll:    2 * time.Second, resend: 10 * time.Second,
 	}
 	if w.cluster == "localnet" {
@@ -162,6 +175,17 @@ func (w *work) onChain(ctx context.Context, do func(*work, context.Context) erro
 		err = errors.Join(err, w.journal.cost(int64(before)-int64(after)))
 	}
 	return err
+}
+
+// ask makes a person type what this run changes.
+func (w *work) ask(in io.Reader) error {
+	if w.goesLive != "" {
+		w.say("The program's file has the hash %s", w.goesLive)
+	}
+	if err := typeAddress(in, w.out, w.cluster, w.changes); err != nil || w.replaces == "" {
+		return err
+	}
+	return typeWord(in, w.out, "This commit doesn't contain what is live. Type the first 8 characters of the hash of what is live", w.replaces)
 }
 
 func sol(lamports int64) string {

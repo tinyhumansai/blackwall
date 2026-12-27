@@ -33,8 +33,12 @@ type fakeChain struct {
 	genesis solana.Hash
 	address string
 	height  uint64
+	// hashes counts the blockhashes it gave.
+	hashes int
 	// slot goes up whenever someone asks for it. Programs are deployed in slot 7.
 	slot uint64
+	// waited is called when the tool asks for the slot, which it does just before it upgrades.
+	waited func()
 	// others does the instructions of any other program.
 	others func(program solana.PublicKey, accounts solana.AccountMetaSlice, data []byte)
 }
@@ -96,15 +100,19 @@ func (f *fakeChain) do(method string, params []json.RawMessage) (int, any) {
 		return 0, rent(size)
 	case "getSlot":
 		f.slot++
+		if f.waited != nil {
+			f.waited()
+		}
 		return 0, f.slot
 	case "getBlockHeight":
 		return 0, f.height
 	case "getLatestBlockhash":
+		f.hashes++
 		last := f.height + 150
 		if f.expired {
 			last = f.height - 1
 		}
-		return 0, at(map[string]any{"blockhash": solana.Hash{1}.String(), "lastValidBlockHeight": last})
+		return 0, at(map[string]any{"blockhash": solana.Hash{1, byte(f.hashes), byte(f.hashes >> 8)}.String(), "lastValidBlockHeight": last})
 	case "getAccountInfo":
 		a := f.accounts[key(f.t, params[0])]
 		if a == nil || a.lamports == 0 {
@@ -129,6 +137,7 @@ func (f *fakeChain) do(method string, params []json.RawMessage) (int, any) {
 		}
 		return 0, found
 	case "simulateTransaction":
+		f.unsigned(params)
 		if f.fails != "" {
 			return 0, at(map[string]any{"err": f.fails, "logs": []string{"Program log: " + f.fails}})
 		}
@@ -148,6 +157,27 @@ func (f *fakeChain) do(method string, params []json.RawMessage) (int, any) {
 	}
 	f.t.Errorf("the tool asked for %s", method)
 	return http.StatusNotImplemented, nil
+}
+
+// unsigned complains about a signature in a simulation: whoever gets one can send the transaction.
+func (f *fakeChain) unsigned(params []json.RawMessage) {
+	var raw string
+	var how struct{ SigVerify bool }
+	_ = json.Unmarshal(params[0], &raw)
+	_ = json.Unmarshal(params[1], &how)
+	tx, err := solana.TransactionFromBase64(raw)
+	if err != nil {
+		f.t.Error(err)
+		return
+	}
+	if len(tx.Signatures) != int(tx.Message.Header.NumRequiredSignatures) || how.SigVerify {
+		f.t.Errorf("a simulation with %d signatures, checked: %t", len(tx.Signatures), how.SigVerify)
+	}
+	for _, signature := range tx.Signatures {
+		if signature != (solana.Signature{}) {
+			f.t.Error("a simulation is signed")
+		}
+	}
 }
 
 func (f *fakeChain) send(params []json.RawMessage) (int, any) {
