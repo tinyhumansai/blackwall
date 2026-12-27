@@ -239,21 +239,27 @@ def failing(name, goto, unwind, checks, work):
 
 
 def notice(name, goto, unwind, work):
-    """Whether one of the rule's own assertions fails, and which. For planted bugs only: that none
-    does proves nothing."""
+    """Whether a check of this rule fails, and which. For planted bugs only: none is asked whether
+    it can be reached, so an answer of no proves nothing. The assertions of the rule and of the
+    models are the quickest to ask. A bug can also end in a panic before them, so if none of them
+    fails, all checks are asked, as `prove` does."""
     goto = cut_errors(name, goto, work)
+    every = properties(goto, False)[1]
     # A rule that an exit can't be blocked asks it where the models refuse something.
     blocked = "src/stubs.rs" if name.endswith("_can_not_be_blocked") else None
-    own = [
+    first = [
         check
-        for check in properties(goto, False)[1]
-        if check[0].startswith(name) or (blocked and check[2].startswith(blocked))
+        for check in every
+        if check[0].startswith(name)
+        or (check[2].startswith("src/tokens.rs") and "assertion failed" in check[1])
+        or (blocked and check[2].startswith(blocked))
     ]
-    answer = solve(goto, unwind, [check[0] for check in own], work)
-    if answer != "sat":
-        return False, f"NOT NOTICED  {name}  ({answer})"
-    check = failing(name, goto, unwind, own, work)
-    return True, f"noticed  {name}\n    {check[1]} at {check[2]}"
+    for checks in (first, every):
+        answer = solve(goto, unwind, [check[0] for check in checks], work)
+        if answer == "sat":
+            check = failing(name, goto, unwind, checks, work)
+            return True, f"noticed  {name}\n    {check[1]} at {check[2]}"
+    return False, f"NOT NOTICED  {name}  ({answer})"
 
 
 def prove(name, goto, unwind, work, memory):

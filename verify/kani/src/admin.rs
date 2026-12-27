@@ -102,6 +102,7 @@ proof! {
 }
 
 proof! {
+    #[kani::stub(<anchor_lang::prelude::Pubkey as anchor_lang::AnchorDeserialize>::deserialize_reader, read_key)]
     fn propose_authority_changes_only_who_is_named() {
         let held = two();
         let accounts = forever(&held);

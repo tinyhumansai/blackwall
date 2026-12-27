@@ -171,6 +171,8 @@ BUGS = {
     "target-no-interval-after-pause": (ADMIN + "set_paused.rs", "config.paused && !paused", "false"),
     "target-by-anyone": (ADMIN + "set_target.rs", "        has_one = authority,\n", ""),
     "target-any-tiny-mint": (ADMIN + "set_target.rs", "        has_one = tiny_mint,\n", ""),
+    "settings-by-anyone": (ADMIN + "mod.rs", "has_one = authority", ""),
+    "propose-gives-it-away": (ADMIN + "authority.rs", "config.pending_authority = Some(new_authority);", "config.authority = new_authority;"),
     "accept-by-anyone": (ADMIN + "authority.rs", "config.pending_authority == Some(new_authority)", "config.pending_authority.is_some() || new_authority != config.authority"),
     "accept-stays-open": (ADMIN + "authority.rs", "config.pending_authority = None;", ""),
     # initialize.

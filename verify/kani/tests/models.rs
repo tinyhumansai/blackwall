@@ -960,3 +960,22 @@ fn reading_accounts() {
     println!("read: {read:?}");
     assert!(read.iter().all(|&read| read > 1000), "{read:?}");
 }
+
+/// The arguments that the model reads by itself: the same value as borsh, from the same bytes, and
+/// none from too few or wrong ones.
+#[test]
+fn reading_arguments() {
+    let mut dice = Dice(12);
+    for length in 0..40 {
+        for first in 0..=255 {
+            let mut data: Vec<u8> = (0..length).map(|_| dice.roll(256) as u8).collect();
+            if let Some(byte) = data.first_mut() {
+                *byte = first;
+            }
+            let model = catch_unwind(|| stubs::read_bool(&mut &data[..]).unwrap()).ok();
+            assert_eq!(model, bool::deserialize(&mut &data[..]).ok(), "{data:?}");
+            let model = catch_unwind(|| stubs::read_key(&mut &data[..]).unwrap()).ok();
+            assert_eq!(model, Pubkey::deserialize(&mut &data[..]).ok(), "{data:?}");
+        }
+    }
+}

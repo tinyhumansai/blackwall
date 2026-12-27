@@ -5,7 +5,7 @@ use std::mem::ManuallyDrop;
 use anchor_lang::{prelude::*, Discriminator};
 use staking::{instruction, Config, Position};
 
-use crate::{accounts::*, proof, stubs::*, tokens::*};
+use crate::{accounts::*, layout::NFT_LEN, proof, stubs::*, tokens::*};
 
 const CONFIG_LEN: usize = 8 + Config::INIT_SPACE;
 const POSITION_LEN: usize = 8 + Position::INIT_SPACE;
@@ -50,9 +50,9 @@ fn for_stake() -> Held<9> {
         no_data(),
         any_account::<CONFIG_LEN>(),
         maybe_account::<POSITION_LEN>(),
-        any_account::<MINT_LEN>(),
+        any_account::<NFT_LEN>(),
         any_account::<ACCOUNT_LEN>(),
-        any_account::<ACCOUNT_LEN>(),
+        any_account::<ATA_LEN>(),
         no_data(),
         no_data(),
     ])
@@ -178,9 +178,9 @@ fn for_withdraw() -> Held<7> {
         no_data(),
         any_account::<CONFIG_LEN>(),
         any_account::<POSITION_LEN>(),
-        any_account::<MINT_LEN>(),
+        any_account::<NFT_LEN>(),
         any_account::<ACCOUNT_LEN>(),
-        any_account::<ACCOUNT_LEN>(),
+        any_account::<ATA_LEN>(),
         no_data(),
     ])
 }
@@ -247,6 +247,8 @@ proof! {
         good_mint(ram_mint, &TOKEN_2022);
         kani::assume(*ram_mint.key == address(&[staking::RAM_SEED, &[set.ram_bump]]));
         good_account(vault, ram_mint, config.key, &TOKEN_2022);
+        // Only the config could let somebody else spend from it, and no instruction does.
+        kani::assume(byte(vault, DELEGATE) == 0);
         kani::assume(*vault.key == find_address(&[b"ram_vault"], &staking::ID).0);
         good_account(owner_ram, ram_mint, owner.key, &TOKEN_2022);
         for i in 0..7 {

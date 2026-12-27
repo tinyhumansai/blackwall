@@ -67,6 +67,14 @@ pub fn read_bool<R: std::io::Read>(from: &mut R) -> std::io::Result<bool> {
     std::mem::forget(read);
     Ok(byte[0] == 1)
 }
+/// An address among the arguments: 32 bytes, whichever they are.
+pub fn read_key<R: std::io::Read>(from: &mut R) -> std::io::Result<Pubkey> {
+    let mut bytes = [0; 32];
+    let read = from.read(&mut bytes);
+    need(matches!(read, Ok(32)));
+    std::mem::forget(read);
+    Ok(Pubkey::new_from_array(bytes))
+}
 /// Accounts that the library can't read.
 pub fn unreadable<T>() -> Result<T> {
     end();
