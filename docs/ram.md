@@ -85,9 +85,8 @@ account restarts the clock for everything still cooling down in it. When somethi
 has finished cooling down, they are refused (`ClaimFirst`) until it is taken out, so
 tokens that are ready are never locked again.
 
-**Moving a stake.** `move_stake` is not in the deployed program yet. It moves RAM from the
-position for one agent to the position for another, without a cooldown. Moved RAM counts for the
-new agent from 00:00 UTC.
+**Moving a stake.** `move_stake` moves RAM from the position for one agent to the position for another,
+without a cooldown. Moved RAM counts for the new agent from 00:00 UTC.
 
 - It stops counting for the first agent at once, and counts for the second from the first
   midnight UTC that is more than an hour away. So no RAM earns twice on one day, whatever its

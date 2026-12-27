@@ -374,7 +374,7 @@ func (s site) readsMoves(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err == nil && answer.StatusCode >= 500 {
+		if err == nil && (answer.StatusCode >= 500 || answer.StatusCode == http.StatusForbidden || answer.StatusCode == http.StatusTooManyRequests) {
 			err = fmt.Errorf("%s answers %d", address, answer.StatusCode)
 		}
 		if err != nil {

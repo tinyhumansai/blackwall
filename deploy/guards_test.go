@@ -223,16 +223,22 @@ func TestARepairDoesNotWaitForTheSite(t *testing.T) {
 func TestASiteThatIsDownHasToBeNamed(t *testing.T) {
 	s, _ := newer(t, true)
 	a := s.answers["/api/ram"]
-	a.status = 502
-	s.refuses("a site that is down", "-site-down")
+	// A balancer or a limiter that refuses says nothing about the servers either.
+	for _, status := range []int{502, 403, 429} {
+		a.status = status
+		s.refuses("a site that is down", "-site-down")
+	}
 	a.status = 200
 	for name, body := range map[string]string{"too old": `{"supply":"0"}`, "moves on": `{"moves":true}`} {
 		a.body = body
 		s.refuses(name+", and called down", "/api/ram", "-site-down")
 	}
-	a.status = 502
-	if err := s.run("upgrade", "-send", "-site-down"); err != nil || !strings.Contains(s.out.String(), "careful") {
-		t.Errorf("%v\n%s", err, &s.out)
+	for _, status := range []int{502, 403, 429} {
+		s, _ := newer(t, true)
+		s.answers["/api/ram"].status = status
+		if err := s.run("upgrade", "-send", "-site-down"); err != nil || !strings.Contains(s.out.String(), "When it is back") {
+			t.Errorf("%d: %v\n%s", status, err, &s.out)
+		}
 	}
 }
 
