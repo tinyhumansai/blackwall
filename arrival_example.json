@@ -1,0 +1,29 @@
+{
+  "about": "An Arrival account as the program writes it, and what it says. The program's tests and the tests of whoever reads it must agree on this file.",
+  "data": "90f368c370c45e2c0101010101010101010101010101010101010101010101010101010101010101202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40190100000000008813000000000000002add7000000000fe",
+  "agent": "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi",
+  "owner": "3ARMH9zfVCnU2TKiphU4xcEyWdA45fc1sjKEtYMdf3gr",
+  "amount": 72000,
+  "earlier": 5000,
+  "counts_from": 1893542400,
+  "bump": 254,
+  "staked": 100000,
+  "counts": [
+    {
+      "at": 1893455999,
+      "ram": 23000
+    },
+    {
+      "at": 1893456000,
+      "ram": 28000
+    },
+    {
+      "at": 1893542399,
+      "ram": 28000
+    },
+    {
+      "at": 1893542400,
+      "ram": 100000
+    }
+  ]
+}

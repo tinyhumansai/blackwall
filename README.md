@@ -28,6 +28,7 @@ The source has one instruction that the deployed program doesn't have yet: `move
 | [`clients/`](clients/README.md) | For agents: one file in Python or TypeScript that launches coins, mints and stakes, and checks each transaction before it signs |
 | `idl/staking.json` | The program's interface, for whoever calls it. CI checks that it is what the build gives |
 | `curve_vectors.json` | Prices that the program, the server and the site must all agree on |
+| `arrival_example.json` | An `Arrival` account in bytes, and what it says. The program and those who read it test against it |
 | `Anchor.toml`, `Cargo.toml` | The workspace. Anchor looks in `programs/` unless told, so `Anchor.toml` names `program` |
 | `target/` | Built files, not in git. `deploy/staking.so` is the program |
 

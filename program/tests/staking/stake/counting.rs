@@ -2,6 +2,7 @@
 //! gives a position on a day, by its own clock.
 
 use super::*;
+use anchor_lang::AccountSerialize;
 
 const MIDNIGHT: i64 = START - START % DAY + DAY;
 const HOUR: i64 = 60 * 60;
@@ -179,4 +180,55 @@ fn a_move_is_no_shortcut_through_the_cooldown() {
     env.withdraw(&user, &b).unwrap();
     env.stake(&user, &c, 10 * MIN).unwrap();
     assert!(env.now() / DAY > START / DAY);
+}
+
+/// Whoever reads arrivals has to take `amount` and `earlier` from the right places. The server's
+/// tests read the same file.
+#[test]
+fn an_arrival_is_written_as_the_example_says() {
+    let example: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../arrival_example.json")).unwrap();
+    let key = |name: &str| example[name].as_str().unwrap().parse::<Pubkey>().unwrap();
+    let number = |name: &str| example[name].as_u64().unwrap();
+    let arrival = Arrival {
+        agent: key("agent"),
+        owner: key("owner"),
+        amount: number("amount"),
+        earlier: number("earlier"),
+        counts_from: number("counts_from") as i64,
+        bump: number("bump") as u8,
+    };
+    let mut data = Vec::new();
+    arrival.try_serialize(&mut data).unwrap();
+    let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(hex, example["data"].as_str().unwrap());
+
+    let mut env = Env::ready(Kind::Legacy);
+    let (owner, agent) = (arrival.owner, arrival.agent);
+    let user = env.minter(RAM);
+    env.stake(&user, &agent, MIN).unwrap();
+    let mut position = env.position(&user.pk(), &agent);
+    position.owner = owner;
+    position.staked = number("staked");
+    let mut held = Vec::new();
+    position.try_serialize(&mut held).unwrap();
+    for (key, data) in [
+        (position_key(&owner, &agent), held),
+        (arrival_key(&owner, &agent), data),
+    ] {
+        let mut account = env
+            .svm
+            .get_account(&position_key(&user.pk(), &agent))
+            .unwrap();
+        account.data = data;
+        env.svm.set_account(key, account).unwrap();
+    }
+    for case in example["counts"].as_array().unwrap() {
+        let at = case["at"].as_i64().unwrap();
+        assert_eq!(
+            env.counts(&owner, &agent, at),
+            case["ram"].as_u64().unwrap(),
+            "at {at}"
+        );
+    }
 }

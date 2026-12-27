@@ -104,12 +104,24 @@ new agent from 00:00 UTC.
 - Only the owner can do it, for their own positions, to another agent than the first. It may be
   one that they have a stake for already.
 
-*Who counts stakes must do this*, for a UTC day `d`. Read the positions of an agent and its
-arrivals **in one request**: both are 97 bytes long with the agent at byte 8 and the owner at
-byte 40, and the first 8 bytes tell them apart. From the `staked` of each position take what the
-arrival of the same owner has for later: `amount` if `d` starts before `counts_from`, and
-`earlier` if it starts before the day before that. Stop at 0 for each position. Skip an arrival
-without a position. Refuse to answer if there is an account of this length that is neither.
+*Who counts stakes must do this*, for a UTC day `d`.
+
+1. List the accounts of 97 bytes with the agent at byte 8. Positions and arrivals have the agent
+   there and the owner at byte 40, and the first 8 bytes tell them apart. Skip an account whose
+   first 8 bytes are zero: anyone can give the program such an account, and it says nothing. Refuse
+   to answer if there is one of any other kind.
+2. Read each position **together with its own arrival**, at `[b"arrival", owner, agent]`, in one
+   `getMultipleAccounts` request, which answers for one slot. Don't take what is in them from the
+   list: `getProgramAccounts` may come from an index that has the new position and not yet its
+   arrival, and then moved RAM would count at once. A request takes 100 addresses, so 50 pairs.
+   Different pairs may be from different moments.
+3. From the `staked` of each position take what its arrival has for later: `amount` if `d` starts
+   before `counts_from`, and `earlier` if it starts before the day before that. Stop at 0 for each
+   position. A position without an arrival counts in full, and an arrival without a position for
+   nothing.
+
+[`arrival_example.json`](../arrival_example.json) has such an account in bytes, and what counts
+with it.
 
 *Other ways that were considered.* One move per position and period: RAM would still count twice,
 and once more for each new position. Keeping the history on the server: then the chain alone no
@@ -124,6 +136,9 @@ is still cooling down can be all that a position holds, however little that is.
 **Rent.** `withdraw` closes a position with nothing left in it, and the rent goes to the owner.
 `move_stake` also closes the position it empties, and its `Arrival` once nothing is staked there.
 An `Arrival` stays when its RAM is unstaked instead. The next move to that agent uses it again.
+Until then its rent stays there: 579,375 lamports for 97 bytes at mainnet's rent of December 2026.
+Its owner gets it back by staking for that agent again and moving all of it on. If the agent it
+goes to has no `Arrival` of theirs yet, the move makes one there, which costs as much.
 
 ## Curve
 
