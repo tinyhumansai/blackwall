@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -145,7 +146,7 @@ func (r *rehearsal) start(accounts []savedAccount, more ...string) {
 	}
 	log, err := os.Create(filepath.Join(r.dir, "validator.log"))
 	check(t, err)
-	r.validator = exec.Command("solana-test-validator", args...)
+	r.validator = exec.Command(cmp.Or(os.Getenv("TEST_VALIDATOR"), "solana-test-validator"), args...)
 	r.validator.Stdout, r.validator.Stderr = log, log
 	check(t, r.validator.Start())
 	t.Cleanup(r.stop)
