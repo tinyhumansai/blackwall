@@ -204,12 +204,13 @@ with one bug from `bugs.py` each, and all of these were noticed:
 | `unstake` | 9 |
 | `withdraw` | 10 |
 | `move_stake` | 34, of which 6 are from `checks.py` |
-| The authority's instructions | 22, of which 7 are of `set_ram_uri` |
+| The authority's instructions | 25, of which 10 are of `set_ram_uri` |
 
 Those of `mint_ram`, `unlock`, `burn_ram` and the authority's older rules ran on the program before
 `move_stake` was added, which didn't change their source. The rules themselves hold on both. Not every bug in `bugs.py` was run.
-Three that `checks.py` makes for `set_ram_uri` can't be, for its signer and its two programs: the copy
-doesn't compile with the function that the rule puts in. The rule does say all three.
+Four from `checks.py` don't compile as they are: the signer and the two programs of `set_ram_uri`, and the
+system program of `move_stake`. They change the types that `change_uri` takes, and the rules put their own
+in its place. For these runs its types in `kani/src/admin.rs` were changed by hand to `&AccountInfo`.
 
 Four bugs of `move_stake` got past its rules at first. Two left RAM waiting at the first position after
 it had moved on, and one accepted any arrival for the first position. The fourth, `move-by-anyone`, let
