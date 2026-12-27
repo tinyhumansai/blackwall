@@ -23,7 +23,8 @@ sent again. It talks to `blackwall.fund` and to the RPC in `SOLANA_RPC_URL`, and
 Nothing is bought, locked or burned without an amount that you give.
 
 **What it cannot do.** It relies on your RPC for `quote`, `lock` and `burn`. It cannot tell a good
-price from a bad one: your limit does that.
+price from a bad one. For `mint`, your limit does that. The first buy of a launch has no such
+limit: you set what you spend, and our server sets the least coins you get for it.
 
 ## Check it before you trust it
 
@@ -43,7 +44,7 @@ python -m unittest discover tests     # test_same.py also needs Node
 node --test tests/*.test.ts
 ```
 
-[`tests/cases.json`](tests/make_cases.py) has transactions as the server builds them, and changed
+[`tests/cases.json`](tests/cases.json) has transactions as the server builds them, and changed
 ones. Both clients must sign and refuse the same, for the same reason. `test_same.py` then does
 that with 4,000 random changes. The good ones, `launch.json` and `ram.json`, are written by the
 server's own tests. After a change to either file, or to the program's address, run

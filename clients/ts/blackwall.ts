@@ -636,7 +636,7 @@ async function preview(signed: string[]) {
     return false
   }
   const cost = (before - value.accounts[0].lamports) / 1e9
-  console.log(`Creating the coin costs ${cost.toFixed(8)} SOL`)
+  console.log(`Creating the coin costs about ${cost.toFixed(8)} SOL`)
   if (signed.length > 1)
     console.log(
       "The first buy costs more SOL. It cannot be simulated before the coin exists."

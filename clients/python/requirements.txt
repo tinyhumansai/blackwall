@@ -1,2 +1,4 @@
 solders==0.29.0
 requests==2.34.2
+# Older ones trust certificates whose keys leaked: GHSA-6q48-6c7w-9gw2.
+certifi>=2026.10.18

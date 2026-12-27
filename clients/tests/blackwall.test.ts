@@ -254,7 +254,7 @@ test("a dry run simulates and sends nothing", () =>
       simulateTransaction: { value },
     }
     assert.equal(await bw.main(args), 0, printed.err)
-    assert.match(printed.out, /^Creating the coin costs 0\.00400000 SOL\n/)
+    assert.match(printed.out, /^Creating the coin costs about 0\.00400000 SOL\n/)
     assert.match(
       printed.err,
       /spend 1\.500000 \(1500000\) TINY on the first buy/

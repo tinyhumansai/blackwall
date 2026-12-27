@@ -226,7 +226,7 @@ class Blackwall(unittest.TestCase):
             "value": {"err": None, "accounts": [{"lamports": 6_000_000}]}})
         code, out, err = self.run_cli(*args)
         self.assertEqual(code, 0, err)
-        self.assertIn("Creating the coin costs 0.00400000 SOL\n", out)
+        self.assertIn("Creating the coin costs about 0.00400000 SOL\n", out)
         self.assertIn("spend 1.500000 (1500000) TINY on the first buy", err)
         self.assertIn("for at least 350000.000000 (350000000000) of the coin", err)
         self.assertEqual(net.names(),

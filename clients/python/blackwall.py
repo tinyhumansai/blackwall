@@ -339,7 +339,7 @@ def preview(signed):
         print("It would fail:", result["err"], *(result["logs"] or []), sep="\n")
         return False
     after = result["accounts"][0]["lamports"]
-    print(f"Creating the coin costs {(before - after) / 1e9:.8f} SOL")
+    print(f"Creating the coin costs about {(before - after) / 1e9:.8f} SOL")
     if len(signed) > 1:
         print("The first buy costs more SOL. It cannot be simulated before "
               "the coin exists.")
