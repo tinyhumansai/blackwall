@@ -126,6 +126,8 @@ go run . upgrade $D -commit <old one> -hash <its hash> -send
 go run . publish $D -commit <old one> -send
 ```
 
+The hash of the old one is what `upgrade` showed as `on chain`: write it down.
+
 - With the old program nobody can move a stake. Everything else works on every account, and RAM that
   moved can be unstaked and withdrawn like any other.
 - What moved and still waits is on chain in an `Arrival`, which the old program leaves alone. Only the
@@ -135,8 +137,9 @@ go run . publish $D -commit <old one> -send
 
 `upgrade` compares the program with the build and does nothing if they are the same. Otherwise it
 checks the addresses, the commit, who may upgrade, the server and the balance, and says which hash
-replaces which. Then it uploads, compares the buffer on chain with `-hash`, upgrades, compares every byte, and waits until the program can be
-called. Give `-app` too, and it also checks the addresses in the application.
+replaces which. Then it uploads, compares the buffer on chain with `-hash`, upgrades, compares every
+byte, and waits until the program can be called. Give `-app` too, and it also checks the addresses in
+the application.
 
 **It can be stopped at any point.** Until the last transaction the old program runs, and the next run
 goes on where this one stopped. To give up instead, `go run . refund $D -send` closes the buffer and
