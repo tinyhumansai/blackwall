@@ -347,6 +347,10 @@ def preview(signed):
     return True
 
 
+# An https address with a host, and nothing that could hide in a terminal.
+LINK = r"https://([a-z0-9-]+\.)+[a-z0-9-]+([/?#][!-~]*)?"
+
+
 def launch(name, symbol, description, image, buy_tiny=0, creator_fee_bps=0,
            dry_run=False, website="", twitter="", telegram=""):
     links = {"website": website, "twitter": twitter, "telegram": telegram}
@@ -359,8 +363,8 @@ def launch(name, symbol, description, image, buy_tiny=0, creator_fee_bps=0,
     check_launch(txs, out["mint"], name, symbol, buy_tiny, creator_fee_bps)
     # The server makes "@name" an address, and answers with what it publishes.
     for kind in links:
-        links[kind] = str(out.get(kind))
-        need(re.fullmatch(r"https://[!-~]+", links[kind]),
+        links[kind] = out.get(kind)
+        need(isinstance(links[kind], str) and re.fullmatch(LINK, links[kind]),
              f"the server did not take your {kind}")
     show_launch(txs, out["mint"], name, symbol, buy_tiny, creator_fee_bps, links)
     signed = [b64(sign(t)) for t in txs]

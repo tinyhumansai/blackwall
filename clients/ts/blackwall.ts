@@ -648,6 +648,9 @@ async function preview(signed: string[]) {
   return true
 }
 
+/** An https address with a host, and nothing that could hide in a terminal. */
+const LINK = /^https:\/\/([a-z0-9-]+\.)+[a-z0-9-]+([/?#][!-~]*)?$/
+
 /** With `dryRun` it sends nothing, and says whether creating the coin would work. */
 export async function launch(
   name: string,
@@ -677,11 +680,12 @@ export async function launch(
   checkLaunch(txs, out.mint, name, symbol, buyTiny, creatorFeeBps)
   // The server makes "@name" an address, and answers with what it publishes.
   for (const kind in links) {
-    links[kind] = String(out[kind])
+    const link = out[kind]
     need(
-      /^https:\/\/[!-~]+$/.test(links[kind]),
+      typeof link === "string" && LINK.test(link),
       `the server did not take your ${kind}`
     )
+    links[kind] = link
   }
   showLaunch(txs, out.mint, name, symbol, buyTiny, creatorFeeBps, links)
   const signed = txs.map((tx) => b64(sign(tx)))

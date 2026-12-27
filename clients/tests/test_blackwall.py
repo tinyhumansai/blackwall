@@ -281,12 +281,17 @@ class Blackwall(unittest.TestCase):
         self.folder()
         for answer in ({}, {"twitter": None}, {"twitter": "http://x.com/bot"},
                        {"twitter": "https://x.com/bot\x1b[2J"},
-                       {"twitter": "https://x.com/bot\n"}, {"twitter": 1}):
+                       {"twitter": "https://x.com/bot\n"}, {"twitter": 1},
+                       {"twitter": "https:///"}, {"twitter": "https://#bot"},
+                       {"twitter": "https://?.com"}, {"twitter": "https://a@x.com/bot"},
+                       {"twitter": ["https://x.com/bot"]}):
             net = self.launched()
             net.answers["api/launches"].update(answer)
-            code, out, err = self.run_cli(
-                "launch", *self.LAUNCHED, "--buy-tiny", "1500000",
-                "--creator-fee-bps", "50", "--twitter", "@bot")
+            with mock.patch.object(bw, "sign", wraps=bw.sign) as sign:
+                code, out, err = self.run_cli(
+                    "launch", *self.LAUNCHED, "--buy-tiny", "1500000",
+                    "--creator-fee-bps", "50", "--twitter", "@bot")
+            sign.assert_not_called()
             self.assertEqual((code, out, net.names()), (1, "", ["api/launches"]))
             self.assertIn("Do not sign: the server did not take your twitter", err)
             self.assertNotIn("Checked.", err)

@@ -5,8 +5,9 @@
  *     node --test tests/*.test.ts
  */
 import assert from "node:assert/strict"
-import { verify } from "node:crypto"
+import crypto, { verify } from "node:crypto"
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, test } from "node:test"
@@ -327,8 +328,16 @@ test("links are sent, and shown as the server will publish them", () =>
     )
   }))
 
-test("nothing is signed when the server drops or spoils a link", () =>
+test("nothing is signed when the server drops or spoils a link", (t) =>
   inFolder(async () => {
+    const signer = t.mock.method(crypto, "sign")
+    syncBuiltinESMExports() // the client's own import is the mock now
+    t.after(() => {
+      signer.mock.restore()
+      syncBuiltinESMExports()
+    })
+    bw.sign(launched().transactions.map(bw.decode)[0])
+    assert.equal(signer.mock.callCount(), 1, "signing would be seen")
     for (const answer of [
       {},
       { twitter: null },
@@ -336,6 +345,11 @@ test("nothing is signed when the server drops or spoils a link", () =>
       { twitter: "https://x.com/bot\x1b[2J" },
       { twitter: "https://x.com/bot\n" },
       { twitter: 1 },
+      { twitter: "https:///" },
+      { twitter: "https://#bot" },
+      { twitter: "https://?.com" },
+      { twitter: "https://a@x.com/bot" },
+      { twitter: ["https://x.com/bot"] },
     ]) {
       sent = []
       printed = { out: "", err: "" }
@@ -348,6 +362,7 @@ test("nothing is signed when the server drops or spoils a link", () =>
         /Do not sign: the server did not take your twitter/
       )
       assert.doesNotMatch(printed.err, /Checked\./)
+      assert.equal(signer.mock.callCount(), 1)
       assert.deepEqual(names(), ["api/launches"])
     }
     assert.deepEqual(readdirSync("."), [])
