@@ -65,7 +65,8 @@ proof! {
         let [owner, agent, config, position, ram_mint, vault, owner_ram, program, _] = accounts;
         let set = config_in(config);
         let is_new = position.data_len() == 0;
-        let old = position_in(position);
+        // Read only if it is there, and then not used for a new one.
+        let old = if is_new { position_in(&any_account::<POSITION_LEN>()) } else { position_in(position) };
         let amount: u64 = kani::any();
         let balances = [vault, owner_ram].map(|account| number(account, AMOUNT));
 

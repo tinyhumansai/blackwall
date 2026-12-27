@@ -40,6 +40,8 @@ mod burn_ram;
 #[cfg(kani)]
 mod mint_ram;
 #[cfg(kani)]
+mod move_stake;
+#[cfg(kani)]
 mod proof;
 #[cfg(kani)]
 mod stake;

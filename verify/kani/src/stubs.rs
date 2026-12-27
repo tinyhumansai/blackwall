@@ -16,7 +16,7 @@ use anchor_lang::{
     prelude::*,
     solana_program::pubkey::PubkeyError,
 };
-use staking::{Config, Lock, Position};
+use staking::{Arrival, Config, Lock, Position};
 
 #[cfg(kani)]
 use crate::accounts::any_key;
@@ -75,7 +75,7 @@ pub fn read_key<R: std::io::Read>(from: &mut R) -> std::io::Result<Pubkey> {
     std::mem::forget(read);
     Ok(Pubkey::new_from_array(bytes))
 }
-/// The library clears what an account grows by. In `withdraw` none grows.
+/// The library clears what an account grows by. In `withdraw` and `move_stake` none grows.
 pub fn no_growth(_: &mut [u8], _: u8, _: usize) {
     assert!(false, "an account grew");
 }
@@ -378,6 +378,9 @@ fn read_rest(
 pub static mut NEW_CONFIG: Option<Config> = None;
 pub static mut NEW_LOCK: Option<Lock> = None;
 pub static mut NEW_POSITION: Option<Position> = None;
+pub static mut EARLIER_POSITION: Option<Position> = None;
+pub static mut NEW_ARRIVAL: Option<Arrival> = None;
+pub static mut EARLIER_ARRIVAL: Option<Arrival> = None;
 
 pub fn write_config<W: std::io::Write>(config: &Config, _: &mut W) -> Result<()> {
     unsafe { NEW_CONFIG = Some(config.clone()) };
@@ -388,8 +391,46 @@ pub fn write_lock<W: std::io::Write>(lock: &Lock, _: &mut W) -> Result<()> {
     Ok(())
 }
 pub fn write_position<W: std::io::Write>(position: &Position, _: &mut W) -> Result<()> {
-    unsafe { NEW_POSITION = Some(position.clone()) };
+    unsafe {
+        EARLIER_POSITION = NEW_POSITION.take();
+        NEW_POSITION = Some(position.clone());
+    }
     Ok(())
+}
+pub fn write_arrival<W: std::io::Write>(arrival: &Arrival, _: &mut W) -> Result<()> {
+    unsafe {
+        EARLIER_ARRIVAL = NEW_ARRIVAL.take();
+        NEW_ARRIVAL = Some(arrival.clone());
+    }
+    Ok(())
+}
+/// What was written before the last one, as `move_stake` writes two of each. Anchor writes the
+/// accounts in the order in which the instruction names them.
+#[allow(static_mut_refs)]
+pub fn earlier() -> (Option<Position>, Option<Arrival>) {
+    unsafe { (EARLIER_POSITION.clone(), EARLIER_ARRIVAL.clone()) }
+}
+#[allow(static_mut_refs)]
+pub fn new_arrival() -> Arrival {
+    unsafe { NEW_ARRIVAL.clone().unwrap() }
+}
+pub fn read_arrival(data: &mut &[u8]) -> Result<Arrival> {
+    start::<Arrival>(data, Arrival::INIT_SPACE)?;
+    read_new_arrival(data)
+}
+pub fn read_new_arrival(data: &mut &[u8]) -> Result<Arrival> {
+    let mut r = Reader(data, 8);
+    Ok(Arrival {
+        agent: r.key(),
+        owner: r.key(),
+        amount: r.u64(),
+        earlier: r.u64(),
+        counts_from: r.i64(),
+        bump: r.byte(),
+    })
+}
+pub fn no_moved(_: &staking::StakeMoved) -> Vec<u8> {
+    Vec::new()
 }
 #[allow(static_mut_refs)]
 pub fn new_position() -> Position {

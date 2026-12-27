@@ -979,3 +979,38 @@ fn reading_arguments() {
         }
     }
 }
+
+/// The same for an `Arrival`, which is as long as a position. Neither can pass for the other.
+#[test]
+fn reading_arrivals() {
+    use staking::{Arrival, Position};
+    let mut dice = Dice(13);
+    let mut read = 0;
+    for _ in 0..50_000 {
+        let length = if dice.rarely(10) { dice.roll(100) } else { 97 };
+        let mut data: Vec<u8> = (0..length).map(|_| dice.roll(256) as u8).collect();
+        if length >= 8 && !dice.rarely(20) {
+            let name = if dice.rarely(5) {
+                Position::DISCRIMINATOR
+            } else {
+                Arrival::DISCRIMINATOR
+            };
+            data[..8].copy_from_slice(name);
+        }
+        let real = Arrival::try_deserialize(&mut &data[..]).ok();
+        let model = catch_unwind(|| stubs::read_arrival(&mut &data[..]).unwrap()).ok();
+        let bytes = |value: &Arrival| {
+            let mut bytes = vec![];
+            value.try_serialize(&mut bytes).unwrap();
+            bytes
+        };
+        assert_eq!(
+            real.as_ref().map(bytes),
+            model.as_ref().map(bytes),
+            "{data:?}"
+        );
+        assert!(real.is_none() || Position::try_deserialize(&mut &data[..]).is_err());
+        read += usize::from(real.is_some());
+    }
+    assert!(read > 10_000);
+}
