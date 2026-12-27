@@ -75,6 +75,10 @@ pub fn read_key<R: std::io::Read>(from: &mut R) -> std::io::Result<Pubkey> {
     std::mem::forget(read);
     Ok(Pubkey::new_from_array(bytes))
 }
+/// The library clears what an account grows by. In `withdraw` none grows.
+pub fn no_growth(_: &mut [u8], _: u8, _: usize) {
+    assert!(false, "an account grew");
+}
 /// Accounts that the library can't read.
 pub fn unreadable<T>() -> Result<T> {
     end();

@@ -13,22 +13,6 @@ fn read(config: &AccountInfo) -> Config {
     read_config(&mut &config.data.borrow()[..]).unwrap()
 }
 
-static mut GIVEN: [u8; 40] = [0; 40];
-
-/// The data of an instruction whose argument isn't a number.
-#[allow(static_mut_refs)]
-fn data<const N: usize>(name: &[u8], argument: [u8; N]) -> &'static [u8] {
-    unsafe {
-        for i in 0..8 {
-            GIVEN[i] = name[i];
-        }
-        for i in 0..N {
-            GIVEN[8 + i] = argument[i];
-        }
-        &GIVEN[..8 + N]
-    }
-}
-
 fn run(accounts: &'static [AccountInfo<'static>], data: &'static [u8], now: i64) -> bool {
     unsafe { NOW = now };
     let result = staking::entry(&staking::ID, accounts, data);
@@ -88,7 +72,7 @@ proof! {
         let [signer, config] = accounts;
         let mut want = read(config);
         let (paused, now): (bool, i64) = (kani::any(), kani::any());
-        if run(accounts, data(instruction::SetPaused::DISCRIMINATOR, [paused as u8]), now) {
+        if run(accounts, one_flag(instruction::SetPaused::DISCRIMINATOR, paused), now) {
             right_signer(signer, &want.authority, config, &want);
             // The end of a pause starts the wait for the next move of the target.
             if want.paused && !paused {
@@ -108,10 +92,10 @@ proof! {
         let accounts = forever(&held);
         let [signer, config] = accounts;
         let mut want = read(config);
-        let named: [u8; 32] = kani::any();
-        if run(accounts, data(instruction::ProposeAuthority::DISCRIMINATOR, named), kani::any()) {
+        let named: [u64; 4] = kani::any();
+        if run(accounts, one_key(instruction::ProposeAuthority::DISCRIMINATOR, named), kani::any()) {
             right_signer(signer, &want.authority, config, &want);
-            want.pending_authority = Some(Pubkey::new_from_array(named));
+            want.pending_authority = Some(key_of(named));
             is(&want);
             kani::cover!(true, "it can work");
         }

@@ -176,7 +176,7 @@ pub fn byte(info: &AccountInfo, at: usize) -> u8 {
     info.data.borrow()[at]
 }
 
-static mut GIVEN: [[u8; 8]; 4] = [[0; 8]; 4];
+static mut GIVEN: [[u8; 8]; 5] = [[0; 8]; 5];
 
 #[allow(static_mut_refs)]
 fn eights<const N: usize>(parts: [[u8; 8]; N]) -> &'static [u8] {
@@ -202,4 +202,24 @@ pub fn three_numbers(name: &[u8], a: u64, b: u64, c: u64) -> &'static [u8] {
         b.to_le_bytes(),
         c.to_le_bytes(),
     ])
+}
+/// The same with an address, in four parts.
+pub fn one_key(name: &[u8], key: [u64; 4]) -> &'static [u8] {
+    let [a, b, c, d] = key.map(u64::to_le_bytes);
+    eights([bytes_at(name, 0), a, b, c, d])
+}
+pub fn key_of(parts: [u64; 4]) -> Pubkey {
+    Pubkey::new_from_array(unsafe { std::mem::transmute(parts.map(u64::to_le_bytes)) })
+}
+
+static mut FLAG: [u64; 2] = [0; 2];
+
+/// The same with a yes or no. CBMC reads a single byte in a row of `GIVEN` after the first from
+/// the wrong place, so this one has no rows. `arithmetic::a_flag_is_read_right` checks it.
+#[allow(static_mut_refs)]
+pub fn one_flag(name: &[u8], flag: bool) -> &'static [u8] {
+    unsafe {
+        FLAG = [u64::from_le_bytes(bytes_at(name, 0)), flag as u64];
+        std::slice::from_raw_parts(FLAG.as_ptr() as *const u8, 9)
+    }
 }

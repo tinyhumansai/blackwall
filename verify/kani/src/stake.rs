@@ -186,6 +186,7 @@ fn for_withdraw() -> Held<7> {
 }
 
 proof! {
+    #[kani::stub(anchor_lang::solana_program::program_memory::sol_memset, no_growth)]
     fn withdraw_pays_the_owner_what_is_pending() {
         let held = for_withdraw();
         let accounts = forever(&held);
@@ -228,6 +229,7 @@ proof! {
 }
 
 proof! {
+    #[kani::stub(anchor_lang::solana_program::program_memory::sol_memset, no_growth)]
     fn withdraw_can_not_be_blocked() {
         let held = for_withdraw();
         let accounts = forever(&held);

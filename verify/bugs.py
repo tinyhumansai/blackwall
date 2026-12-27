@@ -157,6 +157,7 @@ BUGS = {
     # Time, to the second.
     "ready-a-second-late": (WAITING, "Clock::get()?.unix_timestamp >= unlock_at", "Clock::get()?.unix_timestamp > unlock_at"),
     "claim-first-a-second-late": (WAITING, "Clock::get()?.unix_timestamp < unlock_at", "Clock::get()?.unix_timestamp <= unlock_at"),
+    "claim-first-a-second-early": (WAITING, "Clock::get()?.unix_timestamp < unlock_at", "Clock::get()?.unix_timestamp < unlock_at - 1"),
     # The authority and its limits.
     "cooldown-any": (ADMIN + "set_cooldown.rs", "check_cooldown(cooldown_secs)?;", ""),
     "cooldown-any-at-first": (INIT, "check_cooldown(cooldown_secs)?;", ""),

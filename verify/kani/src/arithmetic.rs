@@ -76,3 +76,18 @@ fn wrong_unsigned_overflow() {
     let (a, b): (u64, u64) = (kani::any(), kani::any());
     let _ = std::hint::black_box(a - b);
 }
+
+/// Not arithmetic, but it too must be right before anything else is tried: a yes or no among the
+/// arguments arrives as it was given.
+#[kani::proof]
+#[kani::unwind(34)]
+fn a_flag_is_read_right() {
+    let (name, flag): ([u8; 8], bool) = (kani::any(), kani::any());
+    let data = crate::accounts::one_flag(&name, flag);
+    assert!(data.len() == 9 && crate::accounts::bytes_at::<8>(data, 0) == name);
+    let read = crate::stubs::read_bool(&mut &data[8..]);
+    assert!(matches!(read, Ok(read) if read == flag));
+    std::mem::forget(read);
+    kani::cover!(flag, "yes");
+    kani::cover!(!flag, "no");
+}
