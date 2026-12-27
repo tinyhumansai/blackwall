@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "spec": "0.1.0",
     "description": "Blackwall's RAM and staking program (not audited)",
-    "repository": "https://github.com/tinyhumansai/blackwall-contracts"
+    "repository": "https://github.com/tinyhumansai/blackwall"
   },
   "docs": [
     "The instructions, in the order the spec explains them: setting up, what the authority",

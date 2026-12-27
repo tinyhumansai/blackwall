@@ -1,0 +1,43 @@
+name: Clients
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: clients
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest and the newest that the clients say they run on.
+        include:
+          - { python: "3.10", node: "22.18.0" }
+          - { python: "3.13", node: "24" }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pip install -r python/requirements.txt
+      - run: python tests/make_cases.py --check
+      - run: python -m unittest discover tests
+      - run: node --test tests/*.test.ts
+      - name: Types
+        run: |
+          npm install --prefix "$RUNNER_TEMP/types" --ignore-scripts typescript@6.0.2 @types/node@24.10.1
+          "$RUNNER_TEMP/types/node_modules/.bin/tsc" -p ts/tsconfig.json \
+            --typeRoots "$RUNNER_TEMP/types/node_modules/@types"

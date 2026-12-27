@@ -1,4 +1,4 @@
-module github.com/tinyhumansai/blackwall-contracts/deploy
+module github.com/tinyhumansai/blackwall/deploy
 
 go 1.26.0
 
