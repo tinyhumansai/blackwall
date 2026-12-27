@@ -7,9 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gagliardetto/solana-go"
 )
+
+// The made-up chain answers at once.
+func init() { localPoll = time.Millisecond }
 
 // stage is everything a run of the command needs, on a made-up chain and site.
 type stage struct {

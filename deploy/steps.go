@@ -12,7 +12,7 @@ import (
 )
 
 // laterSteps is more than initialize, publish and open cost together. README.md has the real sums.
-const laterSteps = solana.LAMPORTS_PER_SOL / 10
+const laterSteps uint64 = 1e8
 
 func (w *work) site() site {
 	return site{client: w.web(), project: w.project, files: w.files, lock: w.lock}
@@ -109,7 +109,7 @@ func (w *work) enough(ctx context.Context, file []byte) error {
 	if err != nil {
 		return err
 	}
-	needs := uint64(laterSteps)
+	needs := laterSteps
 	if there == nil || there.Owner != loader {
 		if early > 0 {
 			w.say("  careful: someone sent SOL to %s, where the code goes, and the loader may refuse because of it", code)
@@ -121,8 +121,7 @@ func (w *work) enough(ctx context.Context, file []byte) error {
 			}
 			needs += rent
 		}
-		parts := uint64(len(file)/chunk + 3)
-		needs += parts * (5000 + w.options.price*writeUnits/1_000_000 + 1)
+		needs += w.uploadFees(file)
 		// What an earlier run put in the buffer comes back.
 		paid, err := w.lamports(ctx, buffer)
 		if err != nil {
@@ -130,7 +129,16 @@ func (w *work) enough(ctx context.Context, file []byte) error {
 		}
 		needs -= min(paid, needs)
 	}
-	w.say("  the wallet %s has %s, and all steps need at most %s", key, sol(int64(has)), sol(int64(needs)))
+	return w.has(has, needs)
+}
+
+// uploadFees is what an upload and the transactions around it pay, if every part lands once.
+func (w *work) uploadFees(file []byte) uint64 {
+	return uint64(len(file)/chunk+5) * (5000 + w.options.price*writeUnits/1_000_000 + 1)
+}
+
+func (w *work) has(has, needs uint64) error {
+	w.say("  the wallet %s has %s, and all steps need at most %s", w.key, sol(int64(has)), sol(int64(needs)))
 	if has < needs {
 		return fmt.Errorf("the wallet has too little: send it %s", sol(int64(needs-has)))
 	}

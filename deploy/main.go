@@ -17,7 +17,7 @@ import (
 	"github.com/gagliardetto/solana-go"
 )
 
-// steps are in the order of a launch.
+// steps are in the order of a launch, with those for a program that is live after it.
 var steps = []struct {
 	name, about string
 	// chain is whether the step reads or changes the chain.
@@ -32,9 +32,14 @@ var steps = []struct {
 	{"initialize", "make RAM and the collection, and pause, in one transaction", true, []string{"files", "lock"}, (*work).initialize},
 	{"publish", "publish the interface and the record of the build, and have it verified", true, nil, (*work).publish},
 	{"open", "check everything again and end the pause", true, []string{"app", "files", "lock"}, (*work).open},
+	{"upgrade", "replace the program with the commit's build: upload, make room, upgrade, compare", true, nil, (*work).upgrade},
+	{"refund", "close the buffers of uploads that nobody finishes, and get their SOL back", true, nil, (*work).refund},
 	{"retire", "report what an old deployment holds, and close it for good if that is nothing", true, []string{"retired"}, (*work).retire},
 	{"summary", "show the addresses, transactions, costs and links", true, nil, (*work).summary},
 }
+
+// localPoll is the time between two looks at a transaction on this computer.
+var localPoll = 200 * time.Millisecond
 
 // work is one run of the command.
 type work struct {
@@ -134,7 +139,7 @@ func (w *work) onChain(ctx context.Context, do func(*work, context.Context) erro
 		poll:    2 * time.Second, resend: 10 * time.Second,
 	}
 	if w.cluster == "localnet" {
-		w.poll, w.resend = 200*time.Millisecond, time.Second
+		w.poll, w.resend = localPoll, 5*localPoll
 	}
 	genesis, err := client.GetGenesisHash(ctx)
 	if err != nil {

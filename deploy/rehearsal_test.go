@@ -56,6 +56,7 @@ func write(t *testing.T, path string, data []byte) string {
 
 func newRehearsal(t *testing.T) *rehearsal {
 	t.Helper()
+	localPoll = 200 * time.Millisecond
 	dir, err := filepath.Abs("../target/rehearsal")
 	check(t, err)
 	r := &rehearsal{stage: &stage{t: t, flags: map[string]string{}}, dir: dir, repo: filepath.Join(dir, "repo"), keys: map[string]solana.PrivateKey{}}

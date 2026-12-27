@@ -224,11 +224,56 @@ func (f *fakeChain) run(program solana.PublicKey, a solana.AccountMetaSlice, dat
 			f.accounts[code] = &fakeAccount{rent(codeHeader + number(4)), loader, full}
 			copy(f.account(prog).data, append([]byte{2, 0, 0, 0}, code[:]...))
 			delete(f.accounts, buffer)
+		case 3: // Upgrade
+			f.upgrade(a)
 		case 5: // Close
 			f.account(a[1].PublicKey).lamports += f.account(a[0].PublicKey).lamports
 			delete(f.accounts, a[0].PublicKey)
+		case 6: // ExtendProgram
+			more, code := binary.LittleEndian.Uint32(data[4:]), f.deployable(a[0].PublicKey)
+			if more < 10_240 {
+				f.t.Errorf("extended by %d bytes", more)
+			}
+			code.data = append(code.data, make([]byte, more)...)
+			f.account(a[3].PublicKey).lamports -= rent(uint64(len(code.data))) - code.lamports
+			code.lamports = rent(uint64(len(code.data)))
 		}
 	}
+}
+
+// deployable is the code of a program, which the loader changes once in a slot. It takes the slot.
+func (f *fakeChain) deployable(key solana.PublicKey) *fakeAccount {
+	code := f.accounts[key]
+	if last := binary.LittleEndian.Uint64(code.data[4:]); f.slot <= last {
+		f.t.Errorf("deployed in slot %d and again in slot %d", last, f.slot)
+	}
+	// The next slots that the tool sees are the same one.
+	f.slot += 3
+	binary.LittleEndian.PutUint64(code.data[4:], f.slot)
+	return code
+}
+
+// upgrade puts a buffer in a program's place. Since SIMD-0433 the account gets the new size too.
+func (f *fakeChain) upgrade(a solana.AccountMetaSlice) {
+	code, buffer := f.deployable(a[0].PublicKey), f.accounts[a[2].PublicKey]
+	program, key := f.accounts[a[1].PublicKey], a[6].PublicKey
+	if !bytes.Equal(program.data[4:], a[0].PublicKey[:]) || !a[6].IsSigner || !bytes.Equal(code.data[13:codeHeader], key[:]) ||
+		!bytes.Equal(buffer.data[5:bufferHeader], key[:]) {
+		f.t.Errorf("an upgrade with %v", a)
+	}
+	size := len(code.data)
+	if f.accounts[elfLength] != nil {
+		size = codeHeader + len(buffer.data) - bufferHeader
+	} else if size-codeHeader < len(buffer.data)-bufferHeader {
+		f.t.Error("the account is too small for the new code")
+		return
+	}
+	full := make([]byte, size)
+	copy(full, code.data[:codeHeader])
+	copy(full[codeHeader:], buffer.data[bufferHeader:])
+	f.account(a[3].PublicKey).lamports += buffer.lamports + code.lamports - rent(uint64(size))
+	code.data, code.lamports = full, rent(uint64(size))
+	delete(f.accounts, a[2].PublicKey)
 }
 
 func rent(size uint64) uint64 { return (size + 128) * 6960 }
