@@ -120,10 +120,15 @@ proof! {
         let old = position_in(position);
         let (now, amount): (i64, u64) = (kani::any(), kani::any());
 
+        let its_own: &[&[u8]] = &[b"stake", old.owner.as_ref(), old.agent.as_ref(), &[old.bump]];
+        let at_its_own = *position.key == address(its_own);
+        kani::cover!(at_its_own && owner.is_signer && old.owner != *owner.key, "somebody else signs");
         if run(accounts, one_number(instruction::Unstake::DISCRIMINATOR, amount), now) {
             assert!(owner.is_signer);
             let seeds: &[&[u8]] = &[b"stake", owner.key.as_ref(), old.agent.as_ref(), &[old.bump]];
             assert!(*position.owner == staking::ID && *position.key == address(seeds));
+            // Whose it is, as written in it. The program puts each at its own address.
+            assert!(!at_its_own || old.owner == *owner.key);
             assert!(0 < amount && amount <= old.staked);
             // Nothing that is ready gets locked again.
             assert!(old.pending == 0 || now < old.unlock_at);
@@ -199,9 +204,14 @@ proof! {
         let balances = [vault, owner_ram].map(|account| number(account, AMOUNT));
         let sol = [owner, position].map(|account| account.lamports());
 
+        let its_own: &[&[u8]] = &[b"stake", old.owner.as_ref(), old.agent.as_ref(), &[old.bump]];
+        let at_its_own = *position.key == address(its_own);
+        kani::cover!(at_its_own && owner.is_signer && old.owner != *owner.key, "somebody else signs");
         if run(accounts, instruction::Withdraw::DISCRIMINATOR, now) {
             assert!(owner.is_signer);
             assert!(old.pending > 0 && now >= old.unlock_at);
+            // Whose it is, as written in it. The program puts each at its own address.
+            assert!(!at_its_own || old.owner == *owner.key);
             let seeds: &[&[u8]] = &[b"stake", owner.key.as_ref(), old.agent.as_ref(), &[old.bump]];
             assert!(*position.key == address(seeds));
             assert!(*config.owner == staking::ID && *config.key == address(&[b"config", &[set.bump]]));

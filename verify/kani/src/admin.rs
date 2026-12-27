@@ -172,8 +172,13 @@ proof! {
 const LINK_ROOM: usize = 104;
 static mut LINK: [u8; LINK_ROOM] = [0; LINK_ROOM];
 static mut LINK_LEN: usize = 0;
-/// The mint, the payer and the length and text of the link.
-static mut CHANGED: Option<([Pubkey; 2], usize, *const u8)> = None;
+/// The mint, the payer, and the length and text of the link.
+static mut CHANGED: Option<([Pubkey; 2], usize, [u64; LINK_ROOM / 8])> = None;
+
+/// All of the room, in steps of 8 bytes.
+fn whole(text: *const u8) -> [u64; LINK_ROOM / 8] {
+    unsafe { std::ptr::read_unaligned(text as *const _) }
+}
 
 /// Any text up to `LINK_ROOM` bytes, in place of borsh's reader.
 #[allow(static_mut_refs)]
@@ -188,7 +193,9 @@ fn change_uri<'info>(
     _: &Program<'info, anchor_spl::token_interface::Token2022>,
     uri: String,
 ) -> Result<()> {
-    unsafe { CHANGED = Some(([mint.key(), payer.key()], uri.len(), uri.as_ptr())) };
+    // Another text could have less room, and then `whole` would read past it.
+    assert!(uri.capacity() >= LINK_ROOM);
+    unsafe { CHANGED = Some(([mint.key(), payer.key()], uri.len(), whole(uri.as_ptr()))) };
     std::mem::forget(uri);
     Ok(())
 }
@@ -213,6 +220,8 @@ proof! {
         let accounts = forever(&held);
         let [signer, config, ram_mint, program, system] = accounts;
         let was = read(config);
+        // The program gets `LINK` itself, so what it was is kept apart.
+        let (given, given_len) = unsafe { (whole(LINK.as_ptr()), LINK_LEN) };
         let sol = accounts.each_ref().map(|account| account.lamports());
         if run(accounts, instruction::SetRamUri::DISCRIMINATOR, kani::any()) {
             assert!(signer.is_signer && *signer.key == was.authority);
@@ -224,7 +233,10 @@ proof! {
             // The link goes into that mint and no other, whole and as it was given.
             let (keys, length, text) = unsafe { CHANGED.unwrap() };
             assert!(keys == [the_mint, *signer.key]);
-            assert!(length == unsafe { LINK_LEN } && text == unsafe { LINK.as_ptr() });
+            assert!(length == given_len);
+            for i in 0..text.len() {
+                assert!(text[i] == given[i]);
+            }
             assert!(length <= 100);
             let start = b"https://blackwall.fund/";
             assert!(length >= start.len());

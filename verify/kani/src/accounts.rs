@@ -125,6 +125,10 @@ pub fn maybe_account<const N: usize>() -> AccountInfo<'static> {
 /// An account that is given twice is the same one both times. Here each has its own memory, so
 /// this says that they start with the same owner, SOL, length and rights. Whether the program
 /// lets one through twice is what the rules show.
+///
+/// What the program does to one isn't seen in the other. So this is only for accounts of which it
+/// can't take the same one twice. Where it can, as for the agent of `move_stake`, a rule has to
+/// give the same memory twice.
 pub fn one_account_for_each_address(accounts: &[AccountInfo]) {
     for i in 0..accounts.len() {
         for j in 0..i {

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Proves rules about the program, with Kani, CBMC and Bitwuzla.
 
-    prove.py [--jobs N] [<rule>...]    all rules, or those whose name has this in it
+    prove.py [--jobs N] [<rule>...]    all rules, or those whose name has this in it. A name that
+                                       fits none is an error
 
 Kani compiles the program and the rules, and CBMC turns each rule into formulas. Bitwuzla then
 solves them. Kani could call it itself, but CBMC 6.11 can't read back its examples.
@@ -66,6 +67,9 @@ def compile_rules(target, wanted):
         errors = re.findall(r"^error.*(?:\n(?! *Compiling).+)*", done.stderr, re.M)
         sys.exit("\n".join(errors)[:6000] or done.stderr[-3000:])
     names = [rule["pretty_name"] for rule in built()]
+    nothing = [part for part in wanted if not any(part in name for name in names)]
+    if nothing:
+        sys.exit(f"no rule has this in its name: {', '.join(nothing)}")
     names = [name for name in names if not wanted or any(part in name for part in wanted)]
     # Kani finishes the files only when it is about to prove them. CBMC then just lists the
     # checks, so that Kani takes the proof as failed, which means nothing.
