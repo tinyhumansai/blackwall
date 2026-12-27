@@ -2,3 +2,4 @@
 /test-ledger
 .anchor
 **/*.rs.bk
+__pycache__/

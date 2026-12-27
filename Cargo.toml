@@ -5,7 +5,7 @@ resolver = "2"
 [workspace.package]
 edition = "2021"
 license = "Apache-2.0"
-repository = "https://github.com/tinyhumansai/blackwall-contracts"
+repository = "https://github.com/tinyhumansai/blackwall"
 
 [workspace.dependencies]
 anchor-lang = { version = "1.2.2", features = ["init-if-needed"] }

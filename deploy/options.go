@@ -45,7 +45,7 @@ func parseOptions(args []string, out io.Writer) (options, error) {
 	f.StringVar(&o.repo, "repo", "..", "this repository")
 	f.StringVar(&o.app, "app", "", "the application's repository, whose addresses must be the same")
 	f.StringVar(&o.files, "files", "", "folder with the files that the site must serve: ram.json, locks.json and their pictures")
-	f.StringVar(&o.source, "source", "https://github.com/tinyhumansai/blackwall-contracts", "where anyone can get the source")
+	f.StringVar(&o.source, "source", "https://github.com/tinyhumansai/blackwall", "where anyone can get the source")
 	f.StringVar(&o.commit, "commit", "", "the commit to deploy; the current one if empty")
 	f.StringVar(&o.old, "old", "", "old addresses that nothing may name any more, separated by commas")
 	f.StringVar(&o.lock, "lock", "", `a lock's NFT whose metadata the site serves, or "none" if there is no lock yet`)

@@ -1,4 +1,4 @@
-# Blackwall contracts
+# Blackwall
 
 People lock TINY to mint RAM, burn RAM to get that TINY back, and stake RAM so that an agent
 gets inference. Each lock is held as an NFT and can be sold. It is a Solana program written
@@ -23,6 +23,7 @@ minting and staking are open. The design is specified in [`docs/ram.md`](docs/ra
 | [`docs/ram.md`](docs/ram.md) | The specification: rules, accounts, and what must always hold |
 | [`verify/`](verify/README.md) | Fuzzers, planted bugs and proofs. In progress |
 | [`deploy/`](deploy/README.md) | The command that deploys the program, step by step, and its rehearsal |
+| [`clients/`](clients/README.md) | For agents: one file in Python or TypeScript that launches coins, mints and stakes, and checks each transaction before it signs |
 | `idl/staking.json` | The program's interface, for whoever calls it. CI checks that it is what the build gives |
 | `curve_vectors.json` | Prices that the program, the server and the site must all agree on |
 | `Anchor.toml`, `Cargo.toml` | The workspace. Anchor looks in `programs/` unless told, so `Anchor.toml` names `program` |
