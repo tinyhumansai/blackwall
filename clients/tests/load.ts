@@ -36,6 +36,8 @@ export function verdict(c: Case): string {
     if (c.transactions) {
       const txs = c.transactions.map(bw.decode)
       bw.checkLaunch(txs, c.mint, c.name, c.symbol, c.buy, c.fee)
+    } else if (c.claim) {
+      bw.checkClaim(bw.decode(c.transaction), c.mint)
     } else {
       const { agent, ram, max_tiny: maxTiny, min_tiny: minTiny, nft, to } = c
       const order = { agent, ram, maxTiny, minTiny, nft, to }

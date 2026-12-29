@@ -33,7 +33,7 @@ def scramble(b64, rng):
 
 class Same(unittest.TestCase):
     def test_both_say_the_same(self):
-        cases = CASES["launches"] + CASES["stakes"]
+        cases = CASES["launches"] + CASES["claims"] + CASES["stakes"]
         good, rng = [c for c in cases if not c["refuse"]], random.Random(1)
         for _ in range(4000):
             case = dict(rng.choice(good))

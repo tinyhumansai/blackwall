@@ -21,6 +21,7 @@ import blackwall as bw  # noqa: E402
 os.unlink(f.name)
 CASES = json.loads((HERE / "cases.json").read_text())
 LAUNCH = json.loads((HERE / "launch.json").read_text())
+CLAIM = json.loads((HERE / "claim.json").read_text())
 STAKES = {c["call"]: c for c in reversed(CASES["stakes"])
           if c["case"].endswith("as asked")}
 
@@ -31,6 +32,8 @@ def verdict(case):
         if "transactions" in case:
             bw.check_launch([bw.decode(t) for t in case["transactions"]],
                             *(case[k] for k in ("mint", "name", "symbol", "buy", "fee")))
+        elif case.get("claim"):
+            bw.check_claim(bw.decode(case["transaction"]), case["mint"])
         else:
             order = {k: case[k] for k in ("agent", "ram", "max_tiny", "min_tiny", "nft",
                                        "to")
@@ -113,7 +116,7 @@ class Blackwall(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_signs_what_was_asked_and_refuses_every_changed_transaction(self):
-        for case in CASES["launches"] + CASES["stakes"]:
+        for case in CASES["launches"] + CASES["claims"] + CASES["stakes"]:
             with self.subTest(case["case"]):
                 got = verdict(case)
                 self.assertTrue(got if case["refuse"] == "*" else
@@ -266,6 +269,35 @@ class Blackwall(unittest.TestCase):
             "value": {"err": "AccountNotFound", "logs": None}}
         code, out, _ = self.run_cli(*args)
         self.assertEqual((code, "It would fail:" in out), (1, True))
+
+    def test_claim_shows_what_it_signs_and_sends_it_until_there_is_an_answer(self):
+        ask, url = (f"api/launches/{CLAIM['mint']}/claim{end}" for end in ("", "/submit"))
+        coin = {"mint": CLAIM["mint"], "feesPaidTiny": "2132624636"}
+        net = self.net({
+            ask: {"transaction": CLAIM["claim"], "waitingTiny": "2132624636"},
+            url: [requests.Timeout(), Answer("", 502), coin]})
+        code, out, err = self.run_cli("claim", "--mint", CLAIM["mint"])
+        self.assertEqual((code, json.loads(out)), (0, coin), err)
+        self.assertEqual(net.sent[0], (ask, {"payer": bw.ME}))
+        self.assertEqual(net.names(), [ask, url, url, url])
+        self.assertIn("claim the creator fees of your coins", err)
+        self.assertIn("says 2132.624636 (2132624636) TINY wait", err)
+        sent = bw.decode(net.sent[1][1]["transaction"])
+        key = Keypair.from_seed(SEED).pubkey()
+        self.assertTrue(sent.signatures[0].verify(
+            key, bw.to_bytes_versioned(sent.message)))
+        net.answers[url] = Answer({"error": "claim_pending"}, 409)
+        self.assertRaisesRegex(RuntimeError, "409 .*claim_pending", bw.claim,
+                               CLAIM["mint"])
+
+        # For another coin the same claim is neither shown nor sent.
+        net.sent.clear()
+        other = str(bw.Pubkey.from_bytes(bytes([5] * 32)))
+        net.answers[f"api/launches/{other}/claim"] = net.answers[ask]
+        code, out, err = self.run_cli("claim", "--mint", other)
+        self.assertEqual((code, net.names()), (1, [f"api/launches/{other}/claim"]))
+        self.assertIn("Do not sign: wrong accounts in the claim", err)
+        self.assertNotIn("Checked.", err)
 
     def test_launch_is_saved_first_and_sent_again_until_there_is_an_answer(self):
         self.folder()

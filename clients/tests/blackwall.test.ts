@@ -16,8 +16,10 @@ import { bw, PUBLIC, verdict, type Case } from "./load.ts"
 
 const read = (path: string) =>
   JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"))
-const CASES: { launches: Case[]; stakes: Case[] } = read("cases.json")
+const CASES: { launches: Case[]; claims: Case[]; stakes: Case[] } =
+  read("cases.json")
 const LAUNCH = read("launch.json")
+const CLAIM = read("claim.json")
 const asked = (call: string) =>
   CASES.stakes.find((c) => c.case === `${call}: as asked`)!
 
@@ -78,7 +80,7 @@ async function inFolder(run: () => Promise<void>) {
 }
 
 test("signs what was asked, and refuses every changed transaction", () => {
-  for (const c of [...CASES.launches, ...CASES.stakes]) {
+  for (const c of [...CASES.launches, ...CASES.claims, ...CASES.stakes]) {
     const got = verdict(c)
     if (c.refuse === "*") assert.ok(got, c.case)
     else assert.equal(got, c.refuse, c.case)
@@ -311,6 +313,35 @@ test("a dry run simulates and sends nothing", () =>
     assert.equal(await bw.main(args), 1)
     assert.match(printed.out, /It would fail:/)
   }))
+
+test("a claim shows what it signs, and is sent until there is an answer", async () => {
+  const ask = `api/launches/${CLAIM.mint}/claim`
+  const url = `${ask}/submit`
+  const coin = { mint: CLAIM.mint, feesPaidTiny: "2132624636" }
+  const offer = { transaction: CLAIM.claim, waitingTiny: "2132624636" }
+  const nothing: Reply = { status: 502, body: "" }
+  answers = { [ask]: offer, [url]: [new Error("late"), nothing, coin] }
+  assert.equal(await bw.main(["claim", "--mint", CLAIM.mint]), 0, printed.err)
+  assert.deepEqual(JSON.parse(printed.out), coin)
+  assert.deepEqual(sent[0].body, { payer: bw.ME })
+  assert.deepEqual(names(), [ask, url, url, url])
+  assert.match(printed.err, /claim the creator fees of your coins/)
+  assert.match(printed.err, /says 2132\.624636 \(2132624636\) TINY wait/)
+  const tx = bw.decode(sent[1].body.transaction)
+  assert.ok(verify(null, tx.message, PUBLIC, tx.signatures[0]))
+  answers[url] = { status: 409, body: '{"error":"claim_pending"}' }
+  await assert.rejects(bw.claim(CLAIM.mint), /409 .*claim_pending/)
+
+  // For another coin the same claim is neither shown nor sent.
+  const other = "LbUiWL3xVV8hTFYBVdbTNrpDo41NKS6o3LHHuDzjfcY"
+  sent = []
+  printed.err = ""
+  answers[`api/launches/${other}/claim`] = offer
+  assert.equal(await bw.main(["claim", "--mint", other]), 1)
+  assert.deepEqual(names(), [`api/launches/${other}/claim`])
+  assert.match(printed.err, /Do not sign: wrong accounts in the claim/)
+  assert.doesNotMatch(printed.err, /Checked\./)
+})
 
 test("a launch is saved first, and sent again until there is an answer", () =>
   inFolder(async () => {
