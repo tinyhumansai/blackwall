@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes cases.json: transactions as the server builds them, and changed ones.
 
-launch.json and ram.json come from the server's own builders. Each case here
+launch.json, claim.json and ram.json come from the server's own builders. Each case here
 says what was asked for, and why the clients must refuse it: "" when they must
 sign, "*" when any refusal will do. Both clients are tested against the file.
 
@@ -202,6 +202,70 @@ def launches():
     return out
 
 
+def claims():
+    good = json.loads((HERE / "claim.json").read_text())
+    mint, tx = good["mint"], good["claim"]
+    out = []
+
+    def case(name, refuse, edit=None, **other):
+        out.append({"case": f"claim: {name}", "refuse": refuse, "claim": True,
+                    "mint": mint, **other,
+                    "transaction": change(tx, edit) if edit else tx})
+
+    extra, wrong = "a step that a claim does not need", "wrong accounts in the claim"
+    case("as asked", "")
+    case("a compute limit before it", "", put(0, *LIMIT))
+    case("without your token account, which you have", "", drop(0))
+    case("only the curve", "", lambda s: s.__delitem__(slice(3, None)))
+    case("only the pool", "", lambda s: s.__delitem__(slice(1, 3)))
+    # PumpSwap checks the pool and its vault, and pays only the pool's creator.
+    case("another pool", "", account(3, 2, OTHER))
+    case("another vault of the pool", "", account(3, 5, OTHER))
+    case("for another coin", wrong, mint=OTHER)
+    case("a compute price", extra, put(0, *PRICE))
+    case("a payment after it", extra, put(5, *PAY))
+    case("a payment before it", extra, put(0, *PAY))
+    case("a memo", extra, put(5, MEMO, [], b"hello"))
+    case("nothing paid out", "pays out nothing",
+         lambda s: (s.pop(4), s.pop(2)))
+    case("no steps", "pays out nothing", lambda s: s.clear())
+    case("a token account for someone else", extra, account(0, 2, OTHER))
+    case("its token account: other data", extra, data(0, 0, b"\0"))
+    for at, size in ((1, 13), (2, 10), (3, 12), (4, 8)):
+        token = {1: 4, 2: 5, 3: 4, 4: 1}[at]
+        case(f"step {at}: another program", extra, program(at, OTHER))
+        case(f"step {at}: other data", extra, data(at, 0, b"\0"))
+        case(f"step {at}: a byte more", extra,
+             lambda s, at=at: data(at, len(s[at][2]), b"\0")(s))
+        case(f"step {at}: an account more", wrong, more(at, OTHER))
+        case(f"step {at}: an account less", wrong,
+             lambda s, at=at: s[at][1].pop())
+        case(f"step {at}: an unknown token program", "unknown token program",
+             account(at, token, OTHER))
+        case(f"step {at}: the other token program", wrong,
+             account(at, token, TOKEN))
+        for i in range(size):
+            if i == token or (at == 3 and i in (2, 5)):
+                continue
+            case(f"step {at}: account {i} is another", wrong,
+                 account(at, i, OTHER))
+    case("two accounts swapped", wrong, swap(2, 2, 3))
+
+    # Raw changes, which no list of steps can say.
+    raw = base64.b64decode(tx)
+
+    def bad(name, refuse, changed):
+        out.append({"case": f"claim: {name}", "refuse": refuse, "claim": True,
+                    "mint": mint,
+                    "transaction": base64.b64encode(bytes(changed)).decode()})
+
+    bad("two signers", "wrong fee payer or signers", raw[:66] + b"\2" + raw[67:])
+    bad("someone else pays", "wrong fee payer or signers",
+        raw[:70] + bytes([5] * 32) + raw[102:])
+    bad("cut short", "*", raw[:-3])
+    return out
+
+
 def stakes():
     good = json.loads((HERE / "ram.json").read_text())
     ram, most, least = 2_500_000, 3_000_000_000_000, 2_500_000_000_000
@@ -310,7 +374,7 @@ def stakes():
 
 
 def main():
-    cases = {"launches": launches(), "stakes": stakes()}
+    cases = {"launches": launches(), "claims": claims(), "stakes": stakes()}
     text = json.dumps(cases, indent=1) + "\n"
     file = HERE / "cases.json"
     if "--check" in sys.argv:

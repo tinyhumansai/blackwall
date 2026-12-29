@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Blackwall's client: launch a coin, mint and stake RAM, and sign in for inference.
+ * Blackwall's client: launch a coin, claim its fees, mint and stake RAM, and sign in for
+ * inference.
  *
  * Your key stays in this process. It signs, and it is never sent anywhere. Every
- * transaction comes from blackwall.fund unsigned, and `checkLaunch` or `checkStake`
- * reads all of it first. If it does anything but what you asked for, nothing is signed.
+ * transaction comes from blackwall.fund unsigned, and `checkLaunch`, `checkClaim` or
+ * `checkStake` reads all of it first. If it does anything but what you asked for, nothing is signed.
  *
  *     import { launch } from "./blackwall.ts"   // or: node blackwall.ts --help
  *
@@ -50,8 +51,13 @@ const PUMP_FEES = "pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ"
 const MAYHEM = "MAyhSmzXzV1pTf7LsNkrNwkWKTo4ougAJ1PPg47MD4e"
 const TINY_POOL = "GEF9WdZj9UzsMnNViGiRFqMYtxzHNQF5kwts9eMYHh6d"
 export const RAM = "ramM97eWk3mZN8RQFA3w2fQzfa6YSJrXG4uJSf1Yram"
+const SWAP = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA" // PumpSwap
 const CREATE = [214, 144, 76, 236, 95, 139, 49, 180]
 const BUY_EXACT_QUOTE = [225, 247, 80, 30, 213, 179, 132, 136]
+// Creator fees move to the creator's vault, then from it to the creator.
+const SWEEP = [32, 246, 191, 52, 8, 201, 73, 186]
+const COLLECT = [207, 17, 138, 242, 4, 34, 19, 56]
+const COLLECT_POOL = [160, 57, 89, 42, 181, 139, 43, 66]
 
 /** Base units. A number must be whole and small enough to be exact. */
 export type Amount = bigint | number
@@ -397,6 +403,97 @@ export function checkLaunch(
   )
 }
 
+/**
+ * For claiming the creator fees of your coins: you pay, you alone sign, and they go to
+ * your own TINY account. Your coins share pump.fun's vaults, so `mint` is the coin whose
+ * curve is swept, and the vaults hold the rest.
+ */
+export function checkClaim(tx: Transaction, mint: string) {
+  const steps = parts(tx).filter((step) => !isLimit(step))
+  const vault = pda(PUMP, seed("creator-vault"), ME)
+  const poolVault = pda(SWAP, seed("creator_vault"), ME)
+  const events = pda(PUMP, seed("__event_authority"))
+  const poolEvents = pda(SWAP, seed("__event_authority"))
+  const extra = "a step that a claim does not need"
+  const wrong = "wrong accounts in the claim"
+  const is = (data: Buffer, disc: number[]) => data.equals(Buffer.from(disc))
+  let paid = 0
+  for (const step of steps) {
+    const { program, accounts, data } = step
+    if (program === ATA) {
+      need(
+        same(step, creation(ME, TINY, TOKEN)) ||
+          same(step, creation(ME, TINY, TOKEN_2022)),
+        extra
+      )
+      continue
+    }
+    const kind =
+      program === PUMP && is(data, SWEEP)
+        ? 13
+        : program === PUMP && is(data, COLLECT)
+          ? 10
+          : program === SWAP && is(data, SWEEP)
+            ? 12
+            : program === SWAP && is(data, COLLECT_POOL)
+              ? 8
+              : null
+    need(kind !== null, extra)
+    need(accounts.length === kind, wrong)
+    // TINY's token program.
+    const token = accounts[{ 13: 4, 10: 5, 12: 4, 8: 1 }[kind]]
+    need([TOKEN, TOKEN_2022].includes(token), "unknown token program")
+    const mine = ata(ME, TINY, token)
+    if (kind === 13) {
+      // The coin's curve, into your vault.
+      const curve = pda(PUMP, seed("bonding-curve"), mint)
+      need(
+        same(accounts, [
+          ...[ME, pda(PUMP, seed("global")), mint, TINY, token, ATA, SYSTEM],
+          ...[curve, ata(curve, TINY, token), vault, ata(vault, TINY, token)],
+          ...[events, PUMP],
+        ]),
+        wrong
+      )
+    } else if (kind === 10) {
+      // Your vault, to you.
+      need(
+        same(accounts, [
+          ...[ME, mine, vault, ata(vault, TINY, token), TINY, token, ATA],
+          ...[SYSTEM, events, PUMP],
+        ]),
+        wrong
+      )
+      paid++
+    } else if (kind === 12) {
+      // A pool, into your vault. The pool and its vault (2 and 5) are PumpSwap's to
+      // check: it takes from them only the fees of the pool's own creator, into that
+      // creator's vault, which is yours here.
+      need(
+        same(
+          [accounts[0], accounts[1], ...accounts.slice(3, 5), ...accounts.slice(6)],
+          [
+            ...[ME, pda(SWAP, seed("global_config")), TINY, token, poolVault],
+            ...[ata(poolVault, TINY, token), SYSTEM, ATA, poolEvents, SWAP],
+          ]
+        ),
+        wrong
+      )
+    } else {
+      // Your pool vault, to you.
+      need(
+        same(accounts, [
+          ...[TINY, token, ME, poolVault, ata(poolVault, TINY, token), mine],
+          ...[poolEvents, SWAP],
+        ]),
+        wrong
+      )
+      paid++
+    }
+  }
+  need(paid > 0, "pays out nothing")
+}
+
 const DISCS = {
   mint_ram: [246, 228, 27, 219, 218, 146, 202, 117],
   burn_ram: [250, 238, 61, 9, 113, 16, 165, 63],
@@ -716,6 +813,43 @@ export async function launch(
   return submit(saved)
 }
 
+/**
+ * Claim the creator fees that wait for you. Only your own coins: you are their creator.
+ * They share pump.fun's vaults, so this claims for all of them, into your own TINY
+ * account. You pay the network fee.
+ */
+export async function claim(mint: string) {
+  const out = await api(`/api/launches/${mint}/claim`, { payer: ME })
+  const tx = decode(out.transaction)
+  checkClaim(tx, mint)
+  const waiting = out.waitingTiny
+  show(
+    "claim the creator fees of your coins into your own TINY account",
+    typeof waiting === "string" && /^[0-9]+$/.test(waiting)
+      ? `Blackwall's server says ${readable(BigInt(waiting))} TINY wait`
+      : "Blackwall's server did not say how much waits"
+  )
+  const url = `${BASE}/api/launches/${mint}/claim/submit`
+  const body = JSON.stringify({ transaction: b64(sign(tx)) })
+  for (let i = 0; i < 8; i++) {
+    let r
+    try {
+      r = await request(url, 60, body)
+    } catch {
+      await wait(3)
+      continue
+    }
+    if (r.ok) return JSON.parse(r.text)
+    if (![502, 503, 504].includes(r.status))
+      throw new Error(`claim: HTTP ${r.status} ${r.text.slice(0, 300)}`)
+    await wait(3)
+  }
+  throw new Error(
+    "outcome unknown: the claim may still land. Run claim again in a minute: " +
+      "while it may land, it answers claim_pending."
+  )
+}
+
 /** Ask for a transaction, check it, sign it and send it. */
 async function order(path: string, name: Call, want: Order) {
   const body: Record<string, string> = { owner: ME }
@@ -923,6 +1057,11 @@ const COMMANDS: Record<string, Command> = {
     about: "Send a saved launch again. Safe to repeat",
     needs: ["saved"],
     run: (f) => submit(f.saved),
+  },
+  claim: {
+    about: "Claim the creator fees of your coins",
+    needs: ["mint"],
+    run: (f) => claim(f.mint),
   },
   mint: {
     about: "Lock TINY, at most this much, and mint RAM",

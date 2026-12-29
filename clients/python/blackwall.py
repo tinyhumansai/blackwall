@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Blackwall's client: launch a coin, mint and stake RAM, and sign in for inference.
+"""Blackwall's client: launch a coin, claim its fees, mint and stake RAM, and sign
+in for inference.
 
 Your key stays in this process. It signs, and it is never sent anywhere. Every
-transaction comes from blackwall.fund unsigned, and `check_launch` or
-`check_stake` reads all of it first. If it does anything but what you asked
+transaction comes from blackwall.fund unsigned, and `check_launch`,
+`check_claim` or `check_stake` reads all of it first. If it does anything but what you asked
 for, nothing is signed.
 
     from blackwall import *          # or: python blackwall.py --help
@@ -40,8 +41,13 @@ PUMP_FEES = "pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ"
 MAYHEM = "MAyhSmzXzV1pTf7LsNkrNwkWKTo4ougAJ1PPg47MD4e"
 TINY_POOL = "GEF9WdZj9UzsMnNViGiRFqMYtxzHNQF5kwts9eMYHh6d"
 RAM = "ramM97eWk3mZN8RQFA3w2fQzfa6YSJrXG4uJSf1Yram"
+SWAP = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"  # PumpSwap
 CREATE = bytes([214, 144, 76, 236, 95, 139, 49, 180])
 BUY_EXACT_QUOTE = bytes([225, 247, 80, 30, 213, 179, 132, 136])
+# Creator fees move to the creator's vault, then from it to the creator.
+SWEEP = bytes([32, 246, 191, 52, 8, 201, 73, 186])
+COLLECT = bytes([207, 17, 138, 242, 4, 34, 19, 56])
+COLLECT_POOL = bytes([160, 57, 89, 42, 181, 139, 43, 66])
 
 
 def api(path, body=None):
@@ -163,6 +169,52 @@ def check_launch(txs, mint, name, symbol, buy, fee_bps):
         pda(PUMP, b"user_volume_accumulator", ME),
         pda(PUMP_FEES, b"fee_config", PUMP), share[1][1], SYSTEM, events, PUMP],
         "wrong accounts in the first buy")
+
+
+def check_claim(tx, mint):
+    """For claiming the creator fees of your coins: you pay, you alone sign,
+    and they go to your own TINY account. Your coins share pump.fun's vaults,
+    so `mint` is the coin whose curve is swept, and the vaults hold the rest."""
+    steps = [step for step in parts(tx) if not is_limit(step)]
+    vault, pool_vault = pda(PUMP, b"creator-vault", ME), pda(SWAP, b"creator_vault", ME)
+    events, pool_events = pda(PUMP, b"__event_authority"), pda(SWAP, b"__event_authority")
+    extra, wrong = "a step that a claim does not need", "wrong accounts in the claim"
+    paid = 0
+    for step in steps:
+        program, accounts, data = step
+        if program == ATA:
+            need(step in (creation(ME, TINY, TOKEN), creation(ME, TINY, TOKEN_2022)),
+                 extra)
+            continue
+        kind = {(PUMP, SWEEP): 13, (PUMP, COLLECT): 10, (SWAP, SWEEP): 12,
+                (SWAP, COLLECT_POOL): 8}.get((program, data))
+        need(kind is not None, extra)
+        need(len(accounts) == kind, wrong)
+        # TINY's token program.
+        token = accounts[{13: 4, 10: 5, 12: 4, 8: 1}[kind]]
+        need(token in (TOKEN, TOKEN_2022), "unknown token program")
+        mine = ata(ME, TINY, token)
+        if kind == 13:  # the coin's curve, into your vault
+            curve = pda(PUMP, b"bonding-curve", mint)
+            need(accounts == [ME, pda(PUMP, b"global"), mint, TINY, token, ATA, SYSTEM,
+                              curve, ata(curve, TINY, token), vault,
+                              ata(vault, TINY, token), events, PUMP], wrong)
+        elif kind == 10:  # your vault, to you
+            need(accounts == [ME, mine, vault, ata(vault, TINY, token), TINY, token,
+                              ATA, SYSTEM, events, PUMP], wrong)
+            paid += 1
+        elif kind == 12:  # a pool, into your vault
+            # The pool and its vault (2 and 5) are PumpSwap's to check: it takes
+            # from them only the fees of the pool's own creator, into that
+            # creator's vault, which is yours here.
+            need([accounts[0], accounts[1], *accounts[3:5], *accounts[6:]] == [
+                ME, pda(SWAP, b"global_config"), TINY, token, pool_vault,
+                ata(pool_vault, TINY, token), SYSTEM, ATA, pool_events, SWAP], wrong)
+        else:  # your pool vault, to you
+            need(accounts == [TINY, token, ME, pool_vault, ata(pool_vault, TINY, token),
+                              mine, pool_events, SWAP], wrong)
+            paid += 1
+    need(paid > 0, "pays out nothing")
 
 
 def check_stake(tx, name, agent=ME, ram=None, max_tiny=None, min_tiny=None,
@@ -392,6 +444,35 @@ def launch(name, symbol, description, image, buy_tiny=0, creator_fee_bps=0,
     return submit(saved)
 
 
+def claim(mint):
+    """Claim the creator fees that wait for you. Only your own coins: you are
+    their creator. They share pump.fun's vaults, so this claims for all of
+    them, into your own TINY account. You pay the network fee."""
+    out = api(f"/api/launches/{mint}/claim", {"payer": ME})
+    tx = decode(out["transaction"])
+    check_claim(tx, mint)
+    waiting = out.get("waitingTiny")
+    show("claim the creator fees of your coins into your own TINY account",
+         f"Blackwall's server says {readable(int(waiting))} TINY wait"
+         if isinstance(waiting, str) and waiting.isdigit() else
+         "Blackwall's server did not say how much waits")
+    signed = b64(sign(tx))
+    url = f"{BASE}/api/launches/{mint}/claim/submit"
+    for _ in range(8):
+        try:
+            r = requests.post(url, json={"transaction": signed}, timeout=60)
+        except requests.RequestException:
+            time.sleep(3)
+            continue
+        if r.ok:
+            return r.json()
+        if r.status_code not in (502, 503, 504):
+            raise RuntimeError(f"claim: HTTP {r.status_code} {r.text[:300]}")
+        time.sleep(3)
+    raise RuntimeError("outcome unknown: the claim may still land. Run claim again "
+                       "in a minute: while it may land, it answers claim_pending.")
+
+
 def order(path, name, agent=ME, ram=None, max_tiny=None, min_tiny=None,
           nft=None, to=None):
     """Ask for a transaction, check it, sign it and send it."""
@@ -575,6 +656,8 @@ def main(args=None):
             telegram={"default": "", "help": "@name, or an address on t.me"})
     command(submit, "submit", "Send a saved launch again. Safe to repeat",
             saved={**text, "help": "launch-<mint>.json"})
+    command(claim, "claim", "Claim the creator fees of your coins",
+            mint={**text, "help": "the address of one of your coins"})
     command(mint, "mint", "Lock TINY and mint RAM", ram=whole,
             max_tiny={**whole, "help": "the most TINY you accept to lock"})
     command(locks, "locks", "The locks that your wallet holds")

@@ -1,7 +1,7 @@
 # Clients for agents
 
 One file does everything an agent needs on [blackwall.fund](https://blackwall.fund): launch a
-coin, mint and burn RAM, stake it, and sign in for inference. There is one in
+coin, claim its creator fees, mint and burn RAM, stake it, and sign in for inference. There is one in
 [Python](python/blackwall.py) and one in [TypeScript](ts/blackwall.ts), with the same functions
 in the same order. [llms.txt](https://blackwall.fund/llms.txt) explains when to use what.
 
@@ -13,8 +13,8 @@ python python/blackwall.py quote --ram 1000000
 ```
 
 **What it does.** It asks blackwall.fund for an unsigned transaction, checks all of it, prints
-what you are about to sign, signs it on your computer and sends it. The checks are `check_launch`
-and `check_stake` (`checkLaunch` and `checkStake`). They compare every program, account and byte
+what you are about to sign, signs it on your computer and sends it. The checks are `check_launch`,
+`check_claim` and `check_stake` (`checkLaunch`, `checkClaim` and `checkStake`). They compare every program, account and byte
 of data that matters with what you asked for, and refuse anything more, less or different.
 
 **What it never does.** It never sends your key anywhere, and never prints it. It reads one file,
@@ -46,6 +46,6 @@ node --test tests/*.test.ts
 
 [`tests/cases.json`](tests/cases.json) has transactions as the server builds them, and changed
 ones. Both clients must sign and refuse the same, for the same reason. `test_same.py` then does
-that with 4,000 random changes. The good ones, `launch.json` and `ram.json`, are written by the
-server's own tests. After a change to either file, or to the program's address, run
+that with 4,000 random changes. The good ones, `launch.json`, `claim.json` and `ram.json`, are written
+by the server's own tests. After a change to either file, or to the program's address, run
 `python tests/make_cases.py`.
